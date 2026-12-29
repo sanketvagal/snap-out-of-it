@@ -598,8 +598,11 @@ export function cushion(result: Totals, places: string[]): number {
   return leads.length > 1 ? leads[leads.length - 2] : leads[0]
 }
 
+/** Called before the first reveal, after each one, and when the turn is over. It must not change the game. */
+export type Watch = (game: Game, kind: 'start' | 'reveal' | 'end', unit: Unit | null) => void
+
 /** Play the whole turn and return the finished game. */
-export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance): Game {
+export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance, watch?: Watch): Game {
   const game = new Game(turn, chance, reply)
   const ahead = leader(game.totals(), turn.locations) // whoever is winning reveals first
   const queue: [number, Unit][][] = [[], []]
@@ -620,15 +623,19 @@ export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance)
     }
   game.played = queue.map((q) => q.length)
   const first: Side = ahead ? (ahead > 0 ? ME : OPP) : queue[ME].length && queue[OPP].length ? chance.pick(SIDES) : ME
+  watch?.(game, 'start', null)
   for (const side of [first, (1 - first) as Side]) {
     for (const [loc, unit] of queue[side]) {
       const now = game.board[side].findIndex((here) => here.includes(unit)) // Juggernaut may have moved it
-      if (now >= 0) game.reveal(side, now, unit, queue[side].filter(([l]) => l === loc).length)
+      if (now < 0) continue
+      game.reveal(side, now, unit, queue[side].filter(([l]) => l === loc).length)
+      watch?.(game, 'reveal', unit)
     }
     if (side === OPP) game.discards[OPP] += reply.discards
   }
   game.endOfTurn()
   game.endOfGame()
+  watch?.(game, 'end', null)
   return game
 }
 
