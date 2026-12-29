@@ -96,11 +96,22 @@ Then each method guessed the other 7.
 | Most popular cards | 6.9% |
 | [SnapCompanion](https://github.com/dogo/SnapCompanion)'s scoring rule, on archetypes I made with k-means | 41.5% |
 | Naive Bayes on card pairs | 45.2% |
+| A neural network | 49.4% |
 | Matching known decks | 50.9% |
+| Matching known decks and the network together | 52.8% |
 
 It depends a lot on the deck. When a known deck shares 11 of the 12 cards, it guesses 72.7% of
 the hidden ones. When no known deck shares more than 7, it guesses 19.6%, and naive Bayes does
 better with 22.7%.
+
+The network in `predictor/neural.py` sees part of a deck and learns to fill in the rest. It has one
+hidden layer and is written in plain numpy. By itself it loses to matching, which can look up a
+near copy of the deck. It does better on unfamiliar decks, with 24.5% when no known deck shares
+more than 7 cards. Averaging the two beats matching alone by 1.9 points (95% range 1.4 to 2.4).
+
+After turns 2 and 3 the average guesses no more cards than matching does, so the website and the
+solver still use matching. It's also a smaller download, and it gives the solver whole hands to
+play against.
 
 People chose to publish these decks, so they aren't a fair sample of who you meet on the ladder.
 

@@ -9,6 +9,7 @@ import numpy as np
 
 from .decks import load_cards, load_decks
 from .models import Archetypes, DeckMatch, Pairs, Popularity, one_hot, training
+from .neural import Both, Neural
 
 TUNE, TEST = "2026-08", "2026-09"
 
@@ -95,17 +96,20 @@ def main():
     print(f"\n{'':12}" + "".join(f"{'turn ' + str(t):>16}" for t in (2, 3, 4, 5)) + f"{'turn 5, new':>16}")
     sets = {t: data.questions(test, t, seed=t) for t in (2, 3, 4, 5)}
     print(f"{'cards shown':12}" + "".join(f"{s.sum(1).mean():16.1f}" for s, _ in sets.values()))
-    by_name = {}
-    for name, (half_life, option) in best.items():
-        model = MODELS[name][0](*data.training(TEST, half_life), *option)
-        line, last = "", None
+    models = {name: MODELS[name][0](*data.training(TEST, half_life), *option) for name, (half_life, option) in best.items()}
+    past = data.training(TEST, 2)          # the network was tuned on August by hand, see neural.py
+    models["Neural"] = Neural(*past)
+    models["Both"] = Both(*past, models["Neural"])
+    by_name, chances = {}, {}
+    for name, model in models.items():
+        line = ""
         for shown, truth in sets.values():
             chance = model.predict(shown)
             hits, loss = measure(chance, truth, shown)
             line += f"{hits.mean():9.1%}{loss.mean():7.1f}"
         line += f"{hits[new].mean():9.1%}{loss[new].mean():7.1f}"
         print(f"{name:12}{line}")
-        by_name[name] = hits
+        by_name[name], chances[name] = hits, chance
     print("(share of hidden cards guessed, then log loss: lower is better)")
 
     print("\nTurn 5, by how close the nearest known deck is:")
@@ -113,12 +117,12 @@ def main():
                         ("8 or 9", (closest >= 8) & (closest < 10)), ("7 or fewer", closest < 8)]:
         print(f"  {label:11}{pick.sum():6} decks  " + "  ".join(f"{n} {h[pick].mean():.1%}" for n, h in by_name.items()))
     draw = np.random.default_rng(0).integers(0, len(test), (2000, len(test)))
-    for rival in ("Pairs", "Archetypes"):
-        gap = (by_name["DeckMatch"] - by_name[rival])[draw].mean(1)
-        print(f"  DeckMatch beats {rival} by {gap.mean():.1%} (95% range {np.percentile(gap, 2.5):.1%} to {np.percentile(gap, 97.5):.1%})")
+    for better, rival in (("DeckMatch", "Pairs"), ("DeckMatch", "Archetypes"), ("DeckMatch", "Neural"), ("Both", "DeckMatch")):
+        gap = (by_name[better] - by_name[rival])[draw].mean(1)
+        print(f"  {better} beats {rival} by {gap.mean():.1%} (95% range {np.percentile(gap, 2.5):.1%} to {np.percentile(gap, 97.5):.1%})")
 
     print("\nDoes DeckMatch mean what it says? After turn 5:")
-    hidden = shown == 0
+    hidden, chance = shown == 0, chances["DeckMatch"]
     for low, high in [(0, .05), (.05, .2), (.2, .4), (.4, .6), (.6, .8), (.8, .9), (.9, 1)]:
         pick = hidden & (chance >= low) & (chance < high)
         if pick.any():
