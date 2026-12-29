@@ -6,13 +6,13 @@ import { describe, percent } from '../view.ts'
 interface Props {
   solution: Solution
   replies: number
-  played: Play[]
+  played?: Play[] // what really happened, to mark in the list
   current: Play[]
   show: (plays: Play[]) => void
 }
 
 export function Results({ solution: { ranked, tried, ms }, replies, played, current, show }: Props) {
-  const mine = ranked.findIndex((r) => placement(r.plays) === placement(played))
+  const mine = played ? ranked.findIndex((r) => placement(r.plays) === placement(played)) : -1
   const rows = [0, 1, 2, 3, 4].filter((i) => i < ranked.length)
   if (mine >= rows.length) rows.push(mine)
   return (

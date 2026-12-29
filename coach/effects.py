@@ -1,9 +1,11 @@
-"""What opponent cards do when they reveal.
+"""What cards do when they reveal, for either player.
 
-Each function gets the game, the location and the card. Texts are from the Kaggle card file,
+Each function gets the game, who played the card, the location and the card. game.pick makes the
+random choices: mine are all played out, theirs come from the seed. Texts are from the Kaggle card file,
 December 2026. Cards that aren't here count at printed Power.
 """
-from .engine import ME, OPP, Unit
+from .cards import NO_ABILITY
+from .engine import ME, OPP
 
 ON_REVEAL = {}
 
@@ -15,82 +17,81 @@ def card(name):
     return save
 
 
-def allies(game, loc, unit):
-    return [u for u in game.seen(OPP, loc) if u is not unit]
+def allies(game, side, loc, unit):
+    return [u for u in game.seen(side, loc) if u is not unit]
 
 
 def others(loc):
     return [l for l in range(3) if l != loc]
 
 
-def lowest(game, side, loc, skip=None):
+def lowest(game, picker, side, loc, skip=None):
     """The weakest revealed card here by shown Power."""
     here = [(p, u) for u, p in game.shown(side, loc) if u is not skip]
     low = min((p for p, _ in here), default=None)
-    return game.luck.choice([u for p, u in here if p == low]) if here else None
+    return game.pick(picker, [u for p, u in here if p == low]) if here else None
 
 
 # --- Power ---
 @card("Black Panther")
-def _(game, loc, unit):
+def _(game, side, loc, unit):
     unit.power *= 2
 
 
 @card("Spectrum")
-def _(game, loc, unit):
-    for _, ally in game.everyone(OPP):
+def _(game, side, loc, unit):
+    for _, ally in game.everyone(side):
         ally.power += 2 * game.is_ongoing(ally)
 
 
 @card("Silver Surfer")
-def _(game, loc, unit):
-    for _, ally in game.everyone(OPP):
+def _(game, side, loc, unit):
+    for _, ally in game.everyone(side):
         ally.power += 2 * (ally is not unit and ally.cost == 3)
 
 
 @card("Ironheart")
-def _(game, loc, unit):
-    team = [u for _, u in game.everyone(OPP) if u is not unit]
-    for ally in game.luck.sample(team, min(2, len(team))):
+def _(game, side, loc, unit):
+    for ally in game.pick_some(side, [u for _, u in game.everyone(side) if u is not unit], 2):
         ally.power += 3
 
 
 @card("Hazmat")
-def _(game, loc, unit):
-    for side in (ME, OPP):
-        for _, other in game.everyone(side):
+def _(game, side, loc, unit):
+    for either in (ME, OPP):
+        for _, other in game.everyone(either):
             other.power -= other is not unit
 
 
 @card("Wolfsbane")
-def _(game, loc, unit):
-    unit.power += 2 * len(allies(game, loc, unit))
+def _(game, side, loc, unit):
+    unit.power += 2 * len(allies(game, side, loc, unit))
 
 
 @card("Gilgamesh")
-def _(game, loc, unit):
-    unit.power += sum(u.power > u.base for _, u in game.everyone(OPP) if u is not unit)
+def _(game, side, loc, unit):
+    unit.power += sum(u.power > u.base for _, u in game.everyone(side) if u is not unit)
 
 
 @card("Taskmaster")
-def _(game, loc, unit):
-    if game.opp_last:
-        unit.power = game.opp_last.power
+def _(game, side, loc, unit):
+    if game.last[side]:
+        unit.power = game.last[side].power
 
 
 @card("Shadow King")
-def _(game, loc, unit):
-    for side in (ME, OPP):
-        for other in game.seen(side, loc):
+def _(game, side, loc, unit):
+    for either in (ME, OPP):
+        for other in game.seen(either, loc):
             other.power = other.base
 
 
 # --- adding cards ---
 def add_elsewhere(name, power, copies=1):
-    def effect(game, loc, unit):
+    def effect(game, side, loc, unit):
         for to in others(loc):
             for _ in range(copies):
-                game.add(OPP, to, name, power)
+                game.add(side, to, name, power)
     return effect
 
 
@@ -99,258 +100,273 @@ ON_REVEAL["Ultron"] = add_elsewhere("Drone", 2, 4)
 
 
 @card("White Tiger")
-def _(game, loc, unit):
-    spots = game.elsewhere(OPP, loc)
+def _(game, side, loc, unit):
+    spots = game.elsewhere(side, loc)
     if spots:
-        game.add(OPP, game.luck.choice(spots), "Tiger", 10)
+        game.add(side, game.pick(side, spots), "Tiger", 10)
 
 
 @card("Brood")
-def _(game, loc, unit):
+def _(game, side, loc, unit):
     for _ in range(2):
-        game.add(OPP, loc, "Broodling", unit.power)
+        game.add(side, loc, "Broodling", unit.power)
 
 
 @card("Mister Sinister")
-def _(game, loc, unit):
-    game.add(OPP, loc, "Sinister Clone", unit.power)
+def _(game, side, loc, unit):
+    game.add(side, loc, "Sinister Clone", unit.power)
 
 
 @card("Arnim Zola")
-def _(game, loc, unit):
-    team = allies(game, loc, unit)
+def _(game, side, loc, unit):
+    team = allies(game, side, loc, unit)
     if team:
-        ally = game.luck.choice(team)
-        game.destroy(OPP, loc, ally)
-        if ally not in game.board[OPP][loc]:
+        ally = game.pick(side, team)
+        game.destroy(side, loc, ally)
+        if ally not in game.board[side][loc]:
             for to in others(loc):
-                game.add(OPP, to, ally.name, ally.power, ally.cost, ally.text)
+                game.add(side, to, ally.name, ally.power, ally.cost, ally.text)
 
 
 @card("Anti-Polar Magneto")
-def _(game, loc, unit):
+def _(game, side, loc, unit):
+    hand = game.hands[side]
     for to in others(loc):
-        options = [c for c in game.opp_hand if c[1] in (3, 4)]
-        if options and game.room(OPP, to):
-            name, cost, power = game.luck.choice(options)
-            game.opp_hand.remove((name, cost, power))
-            game.add(OPP, to, name, power, cost)
+        options = [i for i, c in enumerate(hand) if c[1] in (3, 4)]
+        if options and game.room(side, to):
+            name, cost, power = hand.pop(game.pick(side, options))
+            game.add(side, to, name, power, cost)
 
 
 # --- discarding and bringing back ---
 @card("M.O.D.O.K.")
-def _(game, loc, unit):
-    for held in list(game.opp_hand):
-        game.opp_discard(held)
+def _(game, side, loc, unit):
+    for _ in range(len(game.hands[side])):
+        game.discard(side, 0)
 
 
 @card("Blade")
-def _(game, loc, unit):
-    if game.opp_hand:
-        game.opp_discard(game.opp_hand[-1])
+def _(game, side, loc, unit):
+    if game.hands[side]:
+        game.discard(side, len(game.hands[side]) - 1)
 
 
-def discard_by(value, count=1):
-    def effect(game, loc, unit):
-        for _ in range(count):
-            if game.opp_hand:
-                game.opp_discard(max(game.opp_hand, key=value))
+def discard_top(value):
+    """Discard the card that scores highest, picking at random between equals."""
+    def effect(game, side, loc, unit):
+        scores = [value(game, side, c) for c in game.hands[side]]
+        if scores:
+            game.discard(side, game.pick(side, [i for i, v in enumerate(scores) if v == max(scores)]))
     return effect
 
 
-ON_REVEAL["Lady Sif"] = discard_by(lambda c: c[1])
-ON_REVEAL["Sword Master"] = discard_by(lambda c: c[2])
-ON_REVEAL["Colleen Wing"] = discard_by(lambda c: -c[1])
+ON_REVEAL["Lady Sif"] = discard_top(lambda game, side, c: game.cost(side, c))
+ON_REVEAL["Sword Master"] = discard_top(lambda game, side, c: c[2])
+ON_REVEAL["Colleen Wing"] = discard_top(lambda game, side, c: -game.cost(side, c))
 
 
 @card("Corvus Glaive")
-def _(game, loc, unit):
-    for held in game.luck.sample(game.opp_hand, min(2, len(game.opp_hand))):
-        game.opp_discard(held)
+def _(game, side, loc, unit):
+    for i in sorted(game.pick_some(side, range(len(game.hands[side])), 2), reverse=True):
+        game.discard(side, i)
 
 
 @card("Gambit")
-def _(game, loc, unit):
-    enemies = game.everyone(ME)
-    if game.opp_hand and game.opp_discard(game.luck.choice(game.opp_hand)) and enemies:
-        game.destroy(ME, *game.luck.choice(enemies))
+def _(game, side, loc, unit):
+    enemies, hand = game.everyone(1 - side), game.hands[side]
+    if hand and game.discard(side, game.pick(side, range(len(hand)))) and enemies:
+        game.destroy(1 - side, *game.pick(side, enemies))
 
 
-def bring_back(game, held, to, power=None):
-    if game.room(OPP, to):
-        game.opp_pile.remove(held)
-        game.add(OPP, to, held[0], held[2] if power is None else power, held[1])
+def bring_back(game, side, index, to, power=None):
+    if game.room(side, to):
+        name, cost, own = game.piles[side].pop(index)
+        game.add(side, to, name, own if power is None else power, cost)
 
 
 @card("Ghost Rider")
-def _(game, loc, unit):
-    if game.opp_pile:
-        bring_back(game, game.luck.choice(game.opp_pile), loc)
+def _(game, side, loc, unit):
+    if game.piles[side] and game.room(side, loc):
+        bring_back(game, side, game.pick(side, range(len(game.piles[side]))), loc)
 
 
 @card("Khonshu")
-def _(game, loc, unit):
-    spots = game.elsewhere(OPP, loc)
-    if game.opp_pile and spots:
-        bring_back(game, game.luck.choice(game.opp_pile), game.luck.choice(spots), 5)
+def _(game, side, loc, unit):
+    spots = game.elsewhere(side, loc)
+    if game.piles[side] and spots:
+        index = game.pick(side, range(len(game.piles[side])))
+        bring_back(game, side, index, game.pick(side, spots), 5)
 
 
 @card("Hela")
-def _(game, loc, unit):
-    for cost in sorted({c[1] for c in game.opp_pile}):
-        spots = [l for l in range(3) if game.room(OPP, l)]
+def _(game, side, loc, unit):
+    pile = game.piles[side]
+    for cost in sorted({game.cost(side, c) for c in pile}):
+        spots = [l for l in range(3) if game.room(side, l)]
         if spots:
-            bring_back(game, game.luck.choice([c for c in game.opp_pile if c[1] == cost]), game.luck.choice(spots))
+            index = game.pick(side, [i for i, c in enumerate(pile) if game.cost(side, c) == cost])
+            bring_back(game, side, index, game.pick(side, spots))
 
 
 # --- destroying and moving ---
 @card("Shang-Chi")
-def _(game, loc, unit):
-    big = [u for u, power in game.shown(ME, loc) if power >= 10]
+def _(game, side, loc, unit):
+    big = [u for u, power in game.shown(1 - side, loc) if power >= 10]
     if big:
-        game.destroy(ME, loc, game.luck.choice(big))
+        game.destroy(1 - side, loc, game.pick(side, big))
 
 
 @card("Killmonger")
-def _(game, loc, unit):
-    for side in (ME, OPP):
-        for place, other in game.everyone(side):
+def _(game, side, loc, unit):
+    for either in (ME, OPP):
+        for place, other in game.everyone(either):
             if other.cost == 1:
-                game.destroy(side, place, other)
+                game.destroy(either, place, other)
 
 
 @card("Deathlok")
-def eat(game, loc, unit):
+def eat(game, side, loc, unit):
     """Returns the Power of each ally destroyed here."""
     eaten = []
-    for ally in allies(game, loc, unit):
-        game.destroy(OPP, loc, ally)
-        if ally not in game.board[OPP][loc]:
+    for ally in allies(game, side, loc, unit):
+        game.destroy(side, loc, ally)
+        if ally not in game.board[side][loc]:
             eaten.append(ally.power)
     return eaten
 
 
 @card("Carnage")
-def _(game, loc, unit):
-    unit.power += 2 * len(eat(game, loc, unit))
+def _(game, side, loc, unit):
+    unit.power += 2 * len(eat(game, side, loc, unit))
 
 
 @card("Venom")
-def _(game, loc, unit):
-    unit.power += sum(eat(game, loc, unit))
+def _(game, side, loc, unit):
+    unit.power += sum(eat(game, side, loc, unit))
 
 
 @card("Destroyer")
-def _(game, loc, unit):
-    for place, ally in game.everyone(OPP):
+def _(game, side, loc, unit):
+    for place, ally in game.everyone(side):
         if place != loc:
-            game.destroy(OPP, place, ally)
+            game.destroy(side, place, ally)
 
 
 @card("Galactus")
-def _(game, loc, unit):
-    mine, theirs = map(sum, game.powers(loc))
-    if theirs > mine and len(game.board[OPP][loc]) == 1:
+def _(game, side, loc, unit):
+    totals = [sum(row) for row in game.powers(loc)]
+    if totals[side] > totals[1 - side] and len(game.board[side][loc]) == 1:
         for place in others(loc):
             game.gone.add(place)
             game.board[ME][place], game.board[OPP][place] = [], []
 
 
 @card("Magneto")
-def _(game, loc, unit):
-    for place, enemy in game.everyone(ME):
+def _(game, side, loc, unit):
+    for place, enemy in game.everyone(1 - side):
         if place != loc and enemy.cost in (3, 4):
-            game.move(ME, place, enemy, loc)
+            game.move(1 - side, place, enemy, loc)
 
 
 @card("Aero")
-def _(game, loc, unit):
-    for place, enemy in game.everyone(ME):
-        if enemy is game.my_last and place != loc:
-            game.move(ME, place, enemy, loc)
+def _(game, side, loc, unit):
+    for place, enemy in game.everyone(1 - side):
+        if enemy is game.last[1 - side] and place != loc:
+            game.move(1 - side, place, enemy, loc)
 
 
 @card("Stegron")
-def _(game, loc, unit):
-    enemies = game.seen(ME, loc)
+def _(game, side, loc, unit):
+    enemies = game.seen(1 - side, loc)
     if enemies and loc < 2:
-        game.move(ME, loc, game.luck.choice(enemies), loc + 1)
+        game.move(1 - side, loc, game.pick(side, enemies), loc + 1)
 
 
 @card("Heimdall")
-def _(game, loc, unit):
+def _(game, side, loc, unit):
     for place in (1, 2):
-        for ally in game.seen(OPP, place):
+        for ally in game.seen(side, place):
             if ally is not unit:
-                game.move(OPP, place, ally, place - 1)
+                game.move(side, place, ally, place - 1)
 
 
-def switch_sides(game, loc, unit):
-    if game.room(ME, loc):
-        game.board[OPP][loc].remove(unit)
-        game.board[ME][loc].append(unit)
+def switch_sides(game, side, loc, unit):
+    if game.room(1 - side, loc):
+        game.board[side][loc].remove(unit)
+        game.board[1 - side][loc].append(unit)
 
 
 @card("Hobgoblin")
-def _(game, loc, unit):
-    if unit in game.board[OPP][loc]:
-        switch_sides(game, loc, unit)
+def _(game, side, loc, unit):
+    if unit in game.board[side][loc]:
+        switch_sides(game, side, loc, unit)
 
 
 @card("Viper")
-def _(game, loc, unit):
-    ally = lowest(game, OPP, loc, unit)
+def _(game, side, loc, unit):
+    ally = lowest(game, side, side, loc, unit)
     if ally:
-        switch_sides(game, loc, ally)
+        switch_sides(game, side, loc, ally)
 
 
 # --- card text ---
 @card("Enchantress")
-def _(game, loc, unit):
-    for side in (ME, OPP):
-        for other in game.seen(side, loc):
+def _(game, side, loc, unit):
+    for either in (ME, OPP):
+        for other in game.seen(either, loc):
             if game.is_ongoing(other):
                 other.text = ""
 
 
 @card("Rogue")
-def _(game, loc, unit):
-    enemies = [u for u in game.seen(ME, loc) if game.is_ongoing(u)]
+def _(game, side, loc, unit):
+    enemies = [u for u in game.seen(1 - side, loc) if game.is_ongoing(u)]
     if enemies:
-        enemy = game.luck.choice(enemies)
+        enemy = game.pick(side, enemies)
         unit.text, enemy.text = enemy.text, ""
 
 
 @card("Red Guardian")
-def _(game, loc, unit):
-    enemy = lowest(game, ME, loc)
+def _(game, side, loc, unit):
+    enemy = lowest(game, side, 1 - side, loc)
     if enemy:
         enemy.power -= 2
         enemy.text = ""
 
 
 @card("Alioth")
-def _(game, loc, unit):
-    for enemy in game.board[ME][loc]:
+def _(game, side, loc, unit):
+    for enemy in game.board[1 - side][loc]:
         if not enemy.revealed:
             enemy.text = ""
 
 
 @card("Mystique")
-def _(game, loc, unit):
-    if game.opp_last and game.is_ongoing(game.opp_last):
-        unit.text = game.opp_last.text
+def _(game, side, loc, unit):
+    if game.last[side] and game.is_ongoing(game.last[side]):
+        unit.text = game.last[side].text
 
 
 @card("Absorbing Man")
-def _(game, loc, unit):
-    if game.opp_last and game.opp_last.text in ON_REVEAL and game.opp_last.text != "Absorbing Man":
-        unit.text = game.opp_last.text
-        ON_REVEAL[unit.text](game, loc, unit)
+def _(game, side, loc, unit):
+    if game.last[side] and game.last[side].text in ON_REVEAL and game.last[side].text != "Absorbing Man":
+        unit.text = game.last[side].text
+        ON_REVEAL[unit.text](game, side, loc, unit)
 
 
 @card("Odin")
-def _(game, loc, unit):
-    for ally in allies(game, loc, unit):
+def _(game, side, loc, unit):
+    for ally in allies(game, side, loc, unit):
         if ally.text != "Odin":
-            game.trigger(OPP, loc, ally)
+            game.trigger(side, loc, ally)
+
+
+# Cards whose text isn't in ON_REVEAL but is in engine.py or opponent.py.
+ELSEWHERE = {
+    "Wong", "Cosmo", "Red Skull", "Morbius", "Knull", "Onslaught", "Iron Man", "Blue Marvel", "Ka-Zar",
+    "Captain America", "Patriot", "Devil Dinosaur", "Mister Fantastic", "Klaw", "Punisher", "Namor",
+    "Strong Guy", "Ant Man", "Lizard", "The Living Tribunal", "Armor", "Sera",
+    "Isca the Unbeaten", "Adam Warlock", "Attuma", "Dracula", "Black Cat", "Swarm", "Apocalypse", "Weapon H",
+    "Proxima Midnight", "The Infinaut", "Giganto", "Crossbones", "Death",
+}
+KNOWN = set(ON_REVEAL) | ELSEWHERE | NO_ABILITY

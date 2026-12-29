@@ -1,5 +1,6 @@
 import type { Ending } from '../view.ts'
-import { describeReply, percent } from '../view.ts'
+import { percent } from '../view.ts'
+import { Threats } from './Threats.tsx'
 
 export function Verdict({ ending, replyText, again }: { ending: Ending; replyText: string; again: () => void }) {
   const { result, chance, against, threats } = ending
@@ -12,7 +13,7 @@ export function Verdict({ ending, replyText, again }: { ending: Ending; replyTex
       {threats.length > 0 && (
         <details>
           <summary>What else beats it</summary>
-          <ul>{threats.slice(0, 5).map(({ reply }, i) => <li key={i}>{describeReply(reply)}</li>)}</ul>
+          <Threats threats={threats} />
         </details>
       )}
       <button class="main" onClick={again}>Try another play</button>

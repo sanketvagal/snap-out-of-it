@@ -4,8 +4,8 @@ I play cards from the deck in cards.py. The opponent's turn is a Reply: cards th
 up and discards that happen. effects.py has their On Reveal texts, and the Ongoing ones are
 here. The rules I had to guess are in README.md.
 """
-from collections import defaultdict
 from dataclasses import dataclass, field
+from itertools import combinations
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
 from . import locations
@@ -48,8 +48,10 @@ class Turn:
     discarded: List[str] = field(default_factory=list)       # my cards, all game
     destroyed: int = 0                     # cards destroyed all game, both sides (Death)
     destroyed_power: int = 0               # total Power of those cards (Knull)
-    opp_discards: int = 0                  # feeds Morbius
+    discards: Optional[int] = None         # how often I discarded, for Morbius (default: my pile)
+    opp_discards: int = 0
     opp_discarded: List[tuple] = field(default_factory=list)  # (name, cost, power)
+    last: Optional[str] = None             # the last card I played (Mystique, Absorbing Man)
     opp_last: Optional[str] = None         # the last card they played
     last_turn: Tuple[int, ...] = ()        # locations I played at last turn
     used: FrozenSet[Tuple[int, int]] = frozenset()  # (side, location) one-time effects already spent
@@ -64,7 +66,9 @@ class Turn:
             locations.check(name)
         for name in list(self.hand) + list(self.discarded):
             if name not in CARDS:
-                raise ValueError(f"{name!r} is not a supported card")
+                raise ValueError(f"{name!r} is not a released card")
+        if self.discards is None:
+            self.discards = len(self.discarded)
 
 
 @dataclass(frozen=True)
@@ -115,10 +119,23 @@ def capacity(turn, loc):
     return 1 if turn.locations[loc] == "The Space Throne" else SLOTS
 
 
-def cost(turn, name, destroyed=None):
-    value = CARDS[name][0] + turn.hand_cost.get(name, 0)
+def held(turn, name):
+    """One of my cards, the way the engine keeps cards in hand: (name, cost, power)."""
+    return name, CARDS[name][0] + turn.hand_cost.get(name, 0), CARDS[name][1] + turn.hand_power.get(name, 0)
+
+
+def cost(turn, name):
+    """What one of my cards costs right now."""
+    return price(turn, ME, held(turn, name), turn.destroyed)
+
+
+def price(turn, side, card, destroyed):
+    """What a card in hand costs, after card text and locations."""
+    name, value, _ = card
     if name == "Death":
-        value -= turn.destroyed if destroyed is None else destroyed
+        value -= destroyed
+    if any(u.text == "Sera" for loc in turn.board[side] for u in loc):
+        value = max(value - 1, min(value, 1))
     return place_cost(turn, value)
 
 
@@ -132,13 +149,19 @@ def place_cost(turn, value):
     return max(value, 0)
 
 
-def can_play(turn, name, loc):
-    """solver.py checks Energy, open spots and Morag."""
-    if name == "The Infinaut" and turn.last_turn:
-        return False
-    if turn.locations[loc] == "Brooklyn Bridge" and loc in turn.last_turn:
-        return False
-    return allows(turn, loc, cost(turn, name), CARDS[name][1] + turn.hand_power.get(name, 0))
+def spots(turn, side, card):
+    """Locations with room where this card can be played. solver.py checks Energy and Morag."""
+    name, _, power = card
+    if name == "The Infinaut" and (side == OPP or turn.last_turn):   # assume they played last turn
+        return []
+    found = [l for l in range(3) if len(turn.board[side][l]) < capacity(turn, l)
+             and allows(turn, l, price(turn, side, card, turn.destroyed), power)
+             and not (name == "Giganto" and l != LEFT)
+             and not (side == ME and turn.locations[l] == "Brooklyn Bridge" and l in turn.last_turn)]
+    if name == "Crossbones" and found:
+        now = Game(turn, Chance()).totals()
+        found = [l for l in found if now[l][side] > now[l][1 - side]]
+    return found
 
 
 def allows(turn, loc, price, power):
@@ -162,13 +185,13 @@ class Game:
         self.turn, self.chance, self.luck = turn, chance, Luck(reply.seed)
         self.board = [[[Unit(u.name, u.power, u.cost, True, u.text, u.base) for u in loc] for loc in side]
                       for side in turn.board]
-        self.opp_hand, self.opp_pile = list(reply.hand), list(turn.opp_discarded)
-        self.opp_last = next((u for loc in self.board[OPP] for u in loc if u.name == turn.opp_last), None)
-        self.my_last, self.gone = None, set()
-        self.destroyed_power = turn.destroyed_power
-        self.hand, self.pile = list(turn.hand), list(turn.discarded)
-        self.hand_power = dict(turn.hand_power)
-        self.destroyed, self.opp_discards = turn.destroyed, turn.opp_discards
+        self.hands = [[held(turn, c) for c in turn.hand], list(reply.hand)]      # (name, cost, power)
+        self.piles = [[held(turn, c) for c in turn.discarded], list(turn.opp_discarded)]
+        self.discards = [turn.discards, turn.opp_discards]
+        self.last = [next((u for loc in self.board[side] for u in loc if u.name == name), None)
+                     for side, name in ((ME, turn.last), (OPP, turn.opp_last))]
+        self.gone = set()
+        self.destroyed, self.destroyed_power = turn.destroyed, turn.destroyed_power
         self.used = set(turn.used)
         for side in (ME, OPP):
             for loc in range(3):
@@ -188,11 +211,19 @@ class Game:
     def everyone(self, side):
         return [(loc, u) for loc in range(3) for u in self.seen(side, loc)]
 
-    def cost(self, name):
-        return cost(self.turn, name, self.destroyed)
+    def cost(self, side, card):
+        return price(self.turn, side, card, self.destroyed)
 
-    def power(self, name):
-        return CARDS[name][1] + self.hand_power.get(name, 0)
+    def pick(self, side, options):
+        """A random choice made by one side's card."""
+        return self.chance.pick(options) if side == ME else self.luck.choice(options)
+
+    def pick_some(self, side, options, count):
+        options = list(options)
+        count = min(count, len(options))
+        if side == OPP:
+            return self.luck.sample(options, count)
+        return self.chance.pick(combinations(options, count)) if count else ()
 
     def ongoing_times(self, side, loc, unit=None):
         """How often this card's Ongoing applies here."""
@@ -217,24 +248,25 @@ class Game:
         return list(zip(self.seen(side, loc), self.powers(loc)[side]))
 
     # --- actions ---
-    def discard(self, options):
-        """Discard one of these hand positions at random. Returns the card's name."""
-        options = list(options)
-        if not options or "Tokyo 2099" in self.turn.locations:
-            return None
-        name = self.hand.pop(self.chance.pick(options))
-        self.pile.append(name)
-        return name
-
-    def discard_highest(self, value):
-        if self.hand:
-            top = max(map(value, self.hand))
-            self.discard(i for i, c in enumerate(self.hand) if value(c) == top)
-
-    def revive(self, name, loc):
-        self.pile.remove(name)
-        self.board[ME][loc].append(Unit(name, self.power(name)))
-        self.filled(ME, loc)
+    def discard(self, side, index):
+        """Discard one card from hand. False if nothing can be discarded."""
+        if "Tokyo 2099" in self.turn.locations:
+            return False
+        hand = self.hands[side]
+        name, value, power = card = hand.pop(index)
+        self.discards[side] += 1
+        open_spots = [l for l in range(3) if self.room(side, l)]
+        if name == "Apocalypse":
+            hand.append((name, value, power + 4))
+        elif name == "Weapon H":
+            hand.append((name, max(value - 2, 0), power))
+        elif name == "Proxima Midnight" and open_spots:
+            self.add(side, min(open_spots, key=lambda l: sum(self.powers(l)[side])), name, power, value)
+        else:
+            self.piles[side].append(card)
+            if name == "Swarm":
+                hand += [(name, 0, power)] * min(2, HAND_LIMIT - len(hand))
+        return True
 
     def destroy(self, side, loc, unit):
         safe = self.place(loc) == "Wakanda" or any(self.ongoing("Armor", s, loc) for s in (ME, OPP))
@@ -249,25 +281,10 @@ class Game:
             self.board[side][loc].append(Unit(name, power, cost, True, text))
             self.filled(side, loc)
 
-    def opp_discard(self, held):
-        """The opponent discards one card from hand: (name, cost, power)."""
-        if held not in self.opp_hand or "Tokyo 2099" in self.turn.locations:
-            return False
-        name, price, power = held
-        self.opp_hand.remove(held)
-        self.opp_discards += 1
-        if name == "Apocalypse":
-            self.opp_hand.append((name, price, power + 4))
-        elif name == "Weapon H":
-            self.opp_hand.append((name, max(price - 2, 0), power))
-        elif name == "Proxima Midnight" and any(self.room(OPP, l) for l in range(3)):
-            loc = min((l for l in range(3) if self.room(OPP, l)), key=lambda l: sum(self.powers(l)[OPP]))
-            self.add(OPP, loc, name, power, price)
-        else:
-            self.opp_pile.append(held)
-            if name == "Swarm":
-                self.opp_hand += [(name, 0, power)] * min(2, HAND_LIMIT - len(self.opp_hand))
-        return True
+    def draw(self, side, unit):
+        """Put a copy of a card into hand, at its printed cost and Power."""
+        if len(self.hands[side]) < HAND_LIMIT:
+            self.hands[side].append((unit.name, *CARDS.get(unit.name, (unit.cost or 0, unit.base))))
 
     def move(self, side, loc, unit, to):
         if self.place(loc) == "Island Prison" or not self.room(side, to) or unit not in self.board[side][loc]:
@@ -297,30 +314,6 @@ class Game:
             self.board[side][loc] = [Unit("Symbiote", sum(u.power for u in self.board[side][loc]))]
 
     # --- revealing ---
-    def on_reveal(self, name, loc):
-        if name == "Blade":
-            self.discard([len(self.hand) - 1] if self.hand else [])
-        elif name == "Sword Master":
-            self.discard_highest(self.power)
-        elif name == "Lady Sif":
-            self.discard_highest(self.cost)
-        elif name == "Gambit":
-            enemies = self.everyone(OPP)
-            if self.discard(range(len(self.hand))) and enemies:
-                self.destroy(OPP, *self.chance.pick(enemies))
-        elif name == "Ghost Rider":
-            if self.pile and self.room(ME, loc):
-                self.revive(self.chance.pick(self.pile), loc)
-        elif name == "Hela":
-            by_cost = defaultdict(list)
-            for card in self.pile:
-                by_cost[self.cost(card)].append(card)
-            for price in sorted(by_cost):
-                card = self.chance.pick(by_cost[price])
-                open_spots = [l for l in range(3) if self.room(ME, l)]
-                if open_spots:
-                    self.revive(card, self.chance.pick(open_spots))
-
     def trigger(self, side, loc, unit):
         """Run a card's On Reveal, as many times as it repeats here."""
         place = self.place(loc)
@@ -329,10 +322,8 @@ class Game:
         for _ in range(1 + (place == "Kamar-Taj") + self.ongoing("Wong", side, loc)):
             if any(self.ongoing("Cosmo", s, loc) for s in (ME, OPP)):
                 return
-            if side == ME:
-                self.on_reveal(unit.text, loc)
-            elif unit.text in effects.ON_REVEAL:
-                effects.ON_REVEAL[unit.text](self, loc, unit)
+            if unit.text in effects.ON_REVEAL:
+                effects.ON_REVEAL[unit.text](self, side, loc, unit)
 
     def reveal(self, side, loc, unit, played_here):
         place = self.place(loc)
@@ -341,10 +332,7 @@ class Game:
             unit.power += 2
         self.filled(side, loc)
         self.trigger(side, loc, unit)
-        if side == ME:
-            self.my_last = unit
-        else:
-            self.opp_last = unit
+        self.last[side] = unit
         if unit in self.board[side][loc]:
             self.after_play(side, loc, unit)
 
@@ -360,10 +348,9 @@ class Game:
             unit.power = 2
         elif place == "Luke's Bar":
             self.board[side][loc].remove(unit)
-            if side == ME:
-                self.hand.append(unit.name)
-        elif place == "Cloning Vats" and side == ME:
-            self.hand.append(unit.name)
+            self.draw(side, unit)
+        elif place == "Cloning Vats":
+            self.draw(side, unit)
         elif place == "Bar Sinister":
             while self.room(side, loc):
                 self.board[side][loc].append(Unit(unit.name, unit.power, unit.cost))
@@ -425,35 +412,39 @@ class Game:
                 if movable and self.room(side, loc):
                     start, unit = self.chance.pick(movable)
                     self.move(side, start, unit, loc)
-            elif place == "Ta Lo" and self.hand:
-                name = self.chance.pick(self.hand)
-                self.hand_power[name] = self.hand_power.get(name, 0) + 1
-        for loc, unit in self.everyone(OPP):
-            if unit.text not in ("Isca the Unbeaten", "Adam Warlock", "Attuma"):
-                continue
-            mine, theirs = map(sum, self.powers(loc))
-            if unit.text == "Isca the Unbeaten" and theirs < mine:
-                unit.power *= 2
-            elif unit.text == "Adam Warlock" and theirs <= mine:
-                unit.power += 1
-            elif unit.text == "Attuma":
-                shown = dict(self.shown(OPP, loc))     # another Attuma may have destroyed this one
-                weaker = [u for u, p in shown.items() if unit in shown and p < shown[unit]]
-                if weaker:
-                    self.destroy(OPP, loc, self.luck.choice(weaker))
-        for _ in range(self.hand.count("Black Cat")):
-            self.discard([self.hand.index("Black Cat")])
+            elif place == "Ta Lo":
+                for side in (ME, OPP):
+                    if self.hands[side]:
+                        i = self.pick(side, range(len(self.hands[side])))
+                        name, value, power = self.hands[side][i]
+                        self.hands[side][i] = name, value, power + 1
+        for side in (ME, OPP):
+            for loc, unit in self.everyone(side):
+                if unit.text not in ("Isca the Unbeaten", "Adam Warlock", "Attuma"):
+                    continue
+                totals = [sum(row) for row in self.powers(loc)]
+                ahead = totals[side] - totals[1 - side]
+                if unit.text == "Isca the Unbeaten" and ahead < 0:
+                    unit.power *= 2
+                elif unit.text == "Adam Warlock" and ahead <= 0:
+                    unit.power += 1
+                elif unit.text == "Attuma":
+                    shown = dict(self.shown(side, loc))     # another Attuma may have destroyed this one
+                    weaker = [u for u, p in shown.items() if unit in shown and p < shown[unit]]
+                    if weaker:
+                        self.destroy(side, loc, self.pick(side, weaker))
+        for side in (ME, OPP):
+            for _ in range(sum(c[0] == "Black Cat" for c in self.hands[side])):
+                self.discard(side, [c[0] for c in self.hands[side]].index("Black Cat"))
 
     def end_of_game(self):
-        for loc, unit in self.everyone(ME):
-            if unit.text == "Dracula" and self.place(loc) != "Deep Space":
-                eaten = self.discard(range(len(self.hand)))
-                if eaten:
-                    unit.power += self.power(eaten)
-        for loc, unit in self.everyone(OPP):
-            if unit.text == "Dracula" and self.place(loc) != "Deep Space" and self.opp_hand:
-                eaten = self.luck.choice(self.opp_hand)
-                unit.power += eaten[2] * self.opp_discard(eaten)
+        for side in (ME, OPP):
+            for loc, unit in self.everyone(side):
+                hand = self.hands[side]
+                if unit.text == "Dracula" and self.place(loc) != "Deep Space" and hand:
+                    i = self.pick(side, range(len(hand)))
+                    power = hand[i][2]
+                    unit.power += power * self.discard(side, i)
 
     # --- scoring ---
     def known_cost(self, unit):
@@ -467,7 +458,7 @@ class Game:
         helped = {side for side in (ME, OPP) for l in range(3) for u in self.board[side][l] if u.text in TEAM_BOOSTS}
         for side in (ME, OPP):
             here, enemies = self.seen(side, loc), len(self.seen(1 - side, loc))
-            held = len(self.hand if side == ME else self.opp_hand)
+            held = len(self.hands[side])
             blue = kazar = patriot = captain = 0
             if side in helped:
                 blue = self.ongoing_anywhere("Blue Marvel", side)
@@ -488,7 +479,7 @@ class Game:
                 if captain and self.is_ongoing(unit) and unit.text != "Captain America":
                     power += 2 * captain
                 own = unit.text in SELF_BOOSTS and {
-                    "Morbius": 2 * self.opp_discards, "Knull": self.destroyed_power,
+                    "Morbius": 2 * self.discards[side], "Knull": self.destroyed_power,
                     "Devil Dinosaur": 2 * held, "Punisher": enemies, "Strong Guy": 6 * (held <= 1),
                     "Namor": 6 * (len(here) == 1), "Ant Man": 4 * (len(here) == SLOTS),
                     "Lizard": -4 * (enemies == SLOTS)}[unit.text]
@@ -571,8 +562,9 @@ def resolve(turn, plays, reply, chance, last=True):
     ahead = leader(game.totals(), turn.locations)      # whoever is winning reveals first
     queue = {ME: [], OPP: []}
     for name, loc in plays:                            # cards leave the hand before any reveal
-        game.hand.remove(name)
-        unit = Unit(name, game.power(name), cost(turn, name), revealed=False)
+        card = held(turn, name)
+        game.hands[ME].remove(card)
+        unit = Unit(name, card[2], cost(turn, name), revealed=False)
         game.board[ME][loc].append(unit)
         queue[ME].append((loc, unit))
     for name, power, loc, *price in reply.cards:
@@ -589,7 +581,7 @@ def resolve(turn, plays, reply, chance, last=True):
             if unit in game.board[side][loc]:
                 game.reveal(side, loc, unit, sum(l == loc for l, _ in queue[side]))
         if side == OPP:
-            game.opp_discards += reply.discards
+            game.discards[OPP] += reply.discards
     game.end_of_turn()
     if last:
         game.end_of_game()

@@ -3,45 +3,30 @@ from collections import Counter
 from itertools import combinations, product
 
 from .effects import ON_REVEAL
-from .engine import LEFT, OPP, Chance, Reply, allows, capacity, leader, place_cost, play_out
+from .engine import OPP, Chance, Reply, capacity, leader, play_out, price, spots
+from .luck import Luck
 
 RANDOM_SPOT = 0.25      # how often they don't find their best play (my guess)
 TRIES = 30              # plays they think about
 USES_HAND = {"M.O.D.O.K.", "Blade", "Lady Sif", "Sword Master", "Colleen Wing", "Corvus Glaive", "Gambit",
-             "Anti-Polar Magneto", "Devil Dinosaur", "Strong Guy", "Dracula"}
-
-
-def price(turn, card):
-    name, cost, _ = card
-    board = [u.text for loc in turn.board[OPP] for u in loc]
-    if name == "Death":
-        cost -= turn.destroyed
-    if "Sera" in board:
-        cost = max(cost - 1, min(cost, 1))
-    return place_cost(turn, cost)
+             "Anti-Polar Magneto", "Devil Dinosaur", "Strong Guy", "Dracula"}   # cards that care what they still hold
 
 
 def respond(turn, hand, energy, rng):
-    """What a decent opponent does with hand [(name, cost, power)].
+    """What a decent opponent does with hand [(name, cost, power)]. rng is a Luck.
 
     They spend all the Energy they can, or 1 less, and pick the play that looks best if I
     do nothing.
     """
     room = [capacity(turn, l) - len(turn.board[OPP][l]) for l in range(3)]
-    now = play_out(turn, (), Reply("nothing"), Chance())
-    spots = []
-    for card in hand:
-        name, _, power = card
-        open_spots = [l for l in range(3) if room[l] > 0 and allows(turn, l, price(turn, card), power)
-                      and not (name == "Giganto" and l != LEFT)
-                      and not (name == "Crossbones" and now[l][1] <= now[l][0])]
-        spots.append([] if name == "The Infinaut" else open_spots)     # assume they played last turn
+    where = [spots(turn, OPP, card) for card in hand]
+    prices = [price(turn, OPP, card, turn.destroyed) for card in hand]
     options = {}
     for size in range(len(hand) + 1):
         for group in combinations(range(len(hand)), size):
-            spent = sum(price(turn, hand[i]) for i in group)
+            spent = sum(prices[i] for i in group)
             if spent <= energy:
-                for locs in product(*(spots[i] for i in group)):
+                for locs in product(*(where[i] for i in group)):
                     if all(locs.count(l) <= room[l] for l in range(3)):
                         options.setdefault(spent, []).append((group, locs))
     most = max(options)
@@ -52,10 +37,10 @@ def respond(turn, hand, energy, rng):
         plays = sorted(zip(group, locs), key=lambda p: hand[p[0]][1])   # cheap cards first
         names = [hand[i][0] for i, _ in plays]
         texts = set(names) | {u.text for loc in turn.board[OPP] for u in loc}
-        left = tuple(sorted(c for i, c in enumerate(hand) if i not in group)) if texts & USES_HAND else ()
+        left = tuple(sorted(c for i, c in enumerate(hand) if i not in group)) if texts & USES_HAND or any(c[0] == "Black Cat" for c in hand) else ()
         return Reply(" + ".join(names) or "nothing",
                      tuple((hand[i][0], hand[i][2], l, hand[i][1]) for i, l in plays), 0, left,
-                     rng.randrange(2 ** 32) if texts & ON_REVEAL.keys() else 0)
+                     rng.seed() if texts & ON_REVEAL.keys() else 0)
 
     if rng.random() < RANDOM_SPOT:
         return reply(rng.choice(options[most]))
@@ -66,9 +51,9 @@ def respond(turn, hand, energy, rng):
     return max(map(reply, rng.sample(choices, min(TRIES, len(choices)))), key=value)
 
 
-def beliefs(turn, hands, energy, rng):
-    """[(probability, Reply)] from a list of possible hands."""
-    count = Counter(respond(turn, hand, energy, rng) for hand in hands)
+def beliefs(turn, hands, energy, seed=0):
+    """[(probability, Reply)] from a list of possible hands. Each hand gets its own dice."""
+    count = Counter(respond(turn, hand, energy, Luck(seed * 100_003 + i)) for i, hand in enumerate(hands))
     return [(n / len(hands), reply) for reply, n in count.most_common()]
 
 

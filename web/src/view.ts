@@ -1,7 +1,7 @@
 /** Turns engine state into what the board shows. */
-import { Game, leader, resolve } from './engine/game.ts'
+import { Game, leader, NOTHING, resolve } from './engine/game.ts'
 import { Chance, outcomes } from './engine/luck.ts'
-import { costOf } from './engine/rules.ts'
+import { costOf, held } from './engine/rules.ts'
 import { judge, legalPlays } from './engine/solver.ts'
 import type { Belief, Play, Reply, Turn } from './engine/types.ts'
 import { ME, OPP } from './engine/types.ts'
@@ -16,8 +16,6 @@ export interface Spot {
   totals: [mine: number, theirs: number]
 }
 
-const NOTHING: Reply = { name: 'nothing', cards: [], discards: 0, hand: [], seed: 0 }
-
 export function spots(game: Game): Spot[] {
   const totals = game.totals()
   return totals.map((total, loc) => {
@@ -29,8 +27,7 @@ export function spots(game: Game): Spot[] {
 /** The board now, with the cards placed so far still face down for scoring. */
 export function planned(turn: Turn, plays: Play[]): Spot[] {
   const board = spots(new Game(turn, new Chance(), NOTHING))
-  const game = new Game(turn, new Chance(), NOTHING)
-  plays.forEach(([name, loc], i) => board[loc].cards[ME].push({ name, power: game.power(name), order: i + 1 }))
+  plays.forEach(([name, loc], i) => board[loc].cards[ME].push({ name, power: held(turn, name)[2], order: i + 1 }))
   return board
 }
 
@@ -39,22 +36,28 @@ export interface Ending {
   result: number // 1 win, -1 loss, 0 tie
   chance: number // of winning against this reply, over every random effect
   against: number // of winning against everything they could have done
-  threats: { reply: Reply; chance: number }[] // likeliest replies that beat it
+  threats: Threat[]
+}
+export interface Threat {
+  reply: Reply
+  chance: number // that they do this and it beats me
+}
+
+/** Replies that beat this play, likeliest first. */
+export function threatsTo(turn: Turn, plays: Play[], beliefs: Belief[]): Threat[] {
+  return beliefs
+    .map(([p, reply]) => ({ reply, chance: p * (1 - judge(turn, plays, reply)[0]) }))
+    .filter((t) => t.chance > 1e-9)
+    .sort((a, b) => b.chance - a.chance)
 }
 
 /** Play the turn out, picking one of the random outcomes. */
 export function finish(turn: Turn, plays: Play[], reply: Reply, beliefs: Belief[], roll = Math.random()): Ending {
-  const games = outcomes((chance) => resolve(turn, plays, reply, chance))
+  const games = outcomes((chance) => resolve(turn, plays, reply, chance), 500)
   let left = roll
   const game = (games.find(([p]) => (left -= p) < 0) ?? games[0])[1]
-  let against = 0
-  const threats: Ending['threats'] = []
-  for (const [p, other] of beliefs) {
-    const [won] = judge(turn, plays, other)
-    against += p * won
-    if (won < 1) threats.push({ reply: other, chance: p * (1 - won) })
-  }
-  threats.sort((a, b) => b.chance - a.chance)
+  const threats = threatsTo(turn, plays, beliefs)
+  const against = 1 - threats.reduce((total, t) => total + t.chance, 0)
   return { board: spots(game), result: leader(game.totals(), turn.locations), chance: judge(turn, plays, reply)[0], against, threats }
 }
 

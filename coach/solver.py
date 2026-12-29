@@ -1,19 +1,20 @@
 """Try every legal final turn and rank them by chance of winning."""
 from itertools import permutations, product
 
-from .engine import ME, can_play, capacity, cost, cushion, leader, outcomes, play_out
+from .engine import ME, capacity, cost, cushion, held, leader, outcomes, play_out, spots
 
 
 def legal_plays(turn):
     room = [capacity(turn, l) - len(turn.board[ME][l]) for l in range(3)]
-    spots = {c: [l for l in range(3) if room[l] > 0 and can_play(turn, c, l)] for c in turn.hand}
+    where = {c: spots(turn, ME, held(turn, c)) for c in turn.hand}
+    prices = {c: cost(turn, c) for c in turn.hand}
     seen = set()
     for size in range(len(turn.hand) + 1):
         for cards in permutations(turn.hand, size):
-            if cards in seen or sum(cost(turn, c) for c in cards) > turn.energy:
+            if cards in seen or sum(prices[c] for c in cards) > turn.energy:
                 continue
             seen.add(cards)
-            for locs in product(*(spots[c] for c in cards)):
+            for locs in product(*(where[c] for c in cards)):
                 if locs and turn.locations[locs[0]] == "Morag":
                     continue
                 if all(locs.count(l) <= room[l] for l in range(3)):

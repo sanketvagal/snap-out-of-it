@@ -2,8 +2,8 @@ import random
 import unittest
 from itertools import product
 
-from coach.cards import CARDS
-from coach.engine import (LEFT, ME, MIDDLE, OPP, RIGHT, Game, Reply, Turn, Unit, capacity, cost,
+from coach.cards import CARDS, DECK
+from coach.engine import (LEFT, ME, MIDDLE, OPP, RIGHT, Game, Reply, Turn, Unit, capacity, cost, held,
                           leader, outcomes, play_out, resolve)
 from coach.locations import ACTIVE, DONE, UNSUPPORTED
 from coach.solver import legal_plays, rank
@@ -30,11 +30,11 @@ class Cards(unittest.TestCase):
         """Cards in hand after `name` reveals, for every random outcome."""
         def run(chance):
             game = Game(t, chance)
-            game.hand.remove(name)
+            game.hands[ME].remove(held(t, name))
             unit = Unit(name, CARDS[name][1])
             game.board[ME][loc].append(unit)
             game.reveal(ME, loc, unit, 1)
-            return tuple(game.hand)
+            return tuple(name for name, *_ in game.hands[ME])
         return {r for _, r in outcomes(run)}
 
     def test_blade_discards_the_rightmost(self):
@@ -89,6 +89,31 @@ class Cards(unittest.TestCase):
 
     def test_death_gets_cheaper(self):
         self.assertEqual(cost(turn(destroyed=3), "Death"), 5)
+
+
+class AnyDeck(unittest.TestCase):
+    """The same rules work for cards I play."""
+
+    def test_wong_and_black_panther(self):
+        t = turn(["Black Panther"], mine=((("Wong", 2),), (), ()))
+        self.assertEqual(mine(t, [("Black Panther", LEFT)]), {(CARDS["Black Panther"][1] * 4 + 2, 0, 0)})
+
+    def test_shang_chi_tries_every_target(self):
+        t = turn(["Shang-Chi"], theirs=((("A", 10), ("B", 12), ("C", 9)), (), ()))
+        self.assertEqual({r[LEFT][1] for r in results(t, [("Shang-Chi", LEFT)])}, {19, 21})
+
+    def test_my_discards_feed_my_morbius(self):
+        t = turn(["M.O.D.O.K.", "Swarm", "Blade"], mine=((("Morbius", 0),), (), ()))
+        self.assertEqual({m[LEFT] for m in mine(t, [("M.O.D.O.K.", MIDDLE)])}, {4})
+
+    def test_sera_and_crossbones(self):
+        t = turn(["Hela", "Crossbones"], mine=((("Sera", 4),), (), ()), theirs=((), (("A", 1),), ()))
+        self.assertEqual(cost(t, "Hela"), CARDS["Hela"][0] - 1)
+        self.assertEqual({p[0][1] for p in legal_plays(t) if p and p[0][0] == "Crossbones"}, {LEFT})
+
+    def test_mystique_copies_my_last_card(self):
+        t = turn(["Mystique"], mine=((("Iron Man", 0), ("A", 5)), (), ()), last="Iron Man")
+        self.assertEqual({m[LEFT] for m in mine(t, [("Mystique", LEFT)])}, {(5 + CARDS["Mystique"][1]) * 4})
 
 
 class Locations(unittest.TestCase):
@@ -174,7 +199,7 @@ class RandomBoards(unittest.TestCase):
         places = sorted(ACTIVE)
         for i in range(400):
             trio = [places[i % len(places)]] + rng.sample(places, 2)
-            deck = rng.sample(sorted(CARDS), 12)
+            deck = rng.sample(sorted(DECK), 12)
             t = turn(deck[:4], places=trio, energy=6, discarded=deck[4:7], destroyed=rng.randrange(4),
                      mine=[[(c, CARDS[c][1])] for c in deck[7:10]],
                      theirs=[[("X", rng.randrange(12), rng.randrange(1, 7)) for _ in range(rng.randrange(4))]

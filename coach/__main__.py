@@ -16,7 +16,7 @@ def show(plays):
 
 if "--predict" in sys.argv:
     from .opponent import Predictor, beliefs
-    BELIEFS = beliefs(TURN, Predictor().hands(SHOWN, HAND_SIZE, 1000), 6, random.Random(0))
+    BELIEFS = beliefs(TURN, Predictor().hands(SHOWN, HAND_SIZE, 1000), 6)
 ranked = rank(TURN, BELIEFS, quick=len(BELIEFS))      # try every play on every reply
 print(f"{len(ranked)} placements ranked\n\nTop 5")
 for chance, plays in ranked[:5]:

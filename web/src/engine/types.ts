@@ -22,8 +22,10 @@ export interface Turn {
   discarded: string[]
   destroyed: number
   destroyedPower: number
+  discards: number // how often I discarded, for Morbius
   oppDiscards: number
   oppDiscarded: Held[]
+  last: string | null // the last card I played
   oppLast: string | null
   lastTurn: number[]
   used: [side: number, loc: number][]

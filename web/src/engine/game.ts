@@ -1,7 +1,7 @@
 /** The rules for one final turn. A port of coach/engine.py: tests/engine.test.ts compares them. */
 import { ON_REVEAL } from './effects.ts'
-import { Chance, Luck } from './luck.ts'
-import { capacity, CARDS, costOf, NO_ABILITY, ONGOING, ACTIVE } from './rules.ts'
+import { Chance, combinations, Luck } from './luck.ts'
+import { ACTIVE, allows, capacity, CARDS, costOf, held, NO_ABILITY, ONGOING, price } from './rules.ts'
 import type { Held, Play, Reply, Side, Totals, Turn } from './types.ts'
 import { HAND_LIMIT, ME, OPP, SLOTS } from './types.ts'
 
@@ -36,18 +36,14 @@ export class Game {
   chance: Chance
   luck: Luck
   board: Unit[][][]
-  hand: string[]
-  pile: string[]
-  handPower: Record<string, number>
-  oppHand: Held[]
-  oppPile: Held[]
-  oppLast: Unit | null = null
-  myLast: Unit | null = null
+  hands: Held[][]
+  piles: Held[][]
+  discards: number[]
+  last: (Unit | null)[]
   gone = new Set<number>()
   used: Set<number>
   destroyed: number
   destroyedPower: number
-  oppDiscards: number
 
   constructor(turn: Turn, chance: Chance, reply: Reply) {
     this.turn = turn
@@ -55,15 +51,12 @@ export class Game {
     this.luck = new Luck(reply.seed)
     this.board = turn.board.map((side) =>
       side.map((loc) => loc.map((u) => new Unit(u.name, u.power, u.cost, true, u.text, u.base))))
-    this.hand = [...turn.hand]
-    this.pile = [...turn.discarded]
-    this.handPower = { ...turn.handPower }
-    this.oppHand = [...reply.hand]
-    this.oppPile = [...turn.oppDiscarded]
-    this.oppLast = this.board[OPP].flat().find((u) => u.name === turn.oppLast) ?? null
+    this.hands = [turn.hand.map((c) => held(turn, c)), [...reply.hand]]
+    this.piles = [turn.discarded.map((c) => held(turn, c)), [...turn.oppDiscarded]]
+    this.discards = [turn.discards, turn.oppDiscards]
+    this.last = [turn.last, turn.oppLast].map((name, side) => this.board[side].flat().find((u) => u.name === name) ?? null)
     this.destroyed = turn.destroyed
     this.destroyedPower = turn.destroyedPower
-    this.oppDiscards = turn.oppDiscards
     this.used = new Set(turn.used.map(([side, loc]) => side * 3 + loc))
     for (const side of SIDES)
       for (const loc of LOCS) if (this.board[side][loc].length >= SLOTS) this.used.add(side * 3 + loc) // a full Clubhouse was already used
@@ -82,11 +75,17 @@ export class Game {
   everyone(side: Side): [number, Unit][] {
     return LOCS.flatMap((loc) => this.seen(side, loc).map((u): [number, Unit] => [loc, u]))
   }
-  cost(name: string) {
-    return costOf(this.turn, name, this.destroyed)
+  cost(side: Side, card: Held) {
+    return price(this.turn, side, card, this.destroyed)
   }
-  power(name: string) {
-    return CARDS[name][1] + (this.handPower[name] ?? 0)
+  /** A random choice made by one side's card. Mine are all played out, theirs come from the seed. */
+  pick<T>(side: Side, options: T[]): T {
+    return side === ME ? this.chance.pick(options) : this.luck.choice(options)
+  }
+  pickSome<T>(side: Side, options: T[], most: number): T[] {
+    const count = Math.min(most, options.length)
+    if (side === OPP) return this.luck.sample(options, count)
+    return count ? this.chance.pick(combinations(options, count)) : []
   }
   /** How often this card's Ongoing applies here. */
   ongoingTimes(side: Side, loc: number, unit: Unit) {
@@ -114,23 +113,29 @@ export class Game {
   }
 
   // --- actions ---
-  /** Discard one of these hand positions at random. Returns the card's name. */
-  discard(options: number[]): string | null {
-    if (!options.length || this.turn.locations.includes('Tokyo 2099')) return null
-    const [name] = this.hand.splice(this.chance.pick(options), 1)
-    this.pile.push(name)
-    return name
+  /** Discard one card from hand. False if nothing can be discarded. */
+  discard(side: Side, index: number): boolean {
+    if (this.turn.locations.includes('Tokyo 2099')) return false
+    const hand = this.hands[side]
+    const [card] = hand.splice(index, 1)
+    const [name, cost, power] = card
+    this.discards[side]++
+    const open = LOCS.filter((l) => this.room(side, l))
+    if (name === 'Apocalypse') hand.push([name, cost, power + 4])
+    else if (name === 'Weapon H') hand.push([name, Math.max(cost - 2, 0), power])
+    else if (name === 'Proxima Midnight' && open.length) {
+      const totals = open.map((l) => sum(this.powers(l)[side]))
+      this.add(side, open[totals.indexOf(Math.min(...totals))], name, power, cost)
+    } else {
+      this.piles[side].push(card)
+      if (name === 'Swarm') for (let i = 0; i < 2 && hand.length < HAND_LIMIT; i++) hand.push([name, 0, power])
+    }
+    return true
   }
-  discardHighest(value: (name: string) => number) {
-    if (!this.hand.length) return
-    const values = this.hand.map(value)
-    const top = Math.max(...values)
-    this.discard(values.flatMap((v, i) => (v === top ? [i] : [])))
-  }
-  revive(name: string, loc: number) {
-    this.pile.splice(this.pile.indexOf(name), 1)
-    this.board[ME][loc].push(new Unit(name, this.power(name)))
-    this.filled(ME, loc)
+  /** Put a copy of a card into hand, at its printed cost and Power. */
+  draw(side: Side, unit: Unit) {
+    const [cost, power] = CARDS[unit.name] ?? [unit.cost ?? 0, unit.base]
+    if (this.hands[side].length < HAND_LIMIT) this.hands[side].push([unit.name, cost, power])
   }
   destroy(side: Side, loc: number, unit: Unit) {
     if (this.place(loc) === 'Wakanda' || this.ongoing('Armor', ME, loc) || this.ongoing('Armor', OPP, loc)) return
@@ -145,25 +150,6 @@ export class Game {
     if (!this.room(side, loc)) return
     this.board[side][loc].push(new Unit(name, power, cost, true, text))
     this.filled(side, loc)
-  }
-  /** The opponent discards one card from hand. */
-  oppDiscard(held: Held): boolean {
-    const at = this.oppHand.indexOf(held)
-    if (at < 0 || this.turn.locations.includes('Tokyo 2099')) return false
-    const [name, cost, power] = held
-    this.oppHand.splice(at, 1)
-    this.oppDiscards++
-    const open = LOCS.filter((l) => this.room(OPP, l))
-    if (name === 'Apocalypse') this.oppHand.push([name, cost, power + 4])
-    else if (name === 'Weapon H') this.oppHand.push([name, Math.max(cost - 2, 0), power])
-    else if (name === 'Proxima Midnight' && open.length) {
-      const totals = open.map((l) => sum(this.powers(l)[OPP]))
-      this.add(OPP, open[totals.indexOf(Math.min(...totals))], name, power, cost)
-    } else {
-      this.oppPile.push(held)
-      if (name === 'Swarm') for (let i = 0; i < 2 && this.oppHand.length < HAND_LIMIT; i++) this.oppHand.push([name, 0, power])
-    }
-    return true
   }
   move(side: Side, loc: number, unit: Unit, to: number) {
     const at = this.board[side][loc].indexOf(unit)
@@ -192,29 +178,6 @@ export class Game {
   }
 
   // --- revealing ---
-  /** What my own cards do. The opponent's are in effects.ts. */
-  onReveal(text: string, loc: number) {
-    if (text === 'Blade') this.discard(this.hand.length ? [this.hand.length - 1] : [])
-    else if (text === 'Sword Master') this.discardHighest((c) => this.power(c))
-    else if (text === 'Lady Sif') this.discardHighest((c) => this.cost(c))
-    else if (text === 'Gambit') {
-      const enemies = this.everyone(OPP)
-      if (this.discard(this.hand.map((_, i) => i)) && enemies.length) {
-        const [at, enemy] = this.chance.pick(enemies)
-        this.destroy(OPP, at, enemy)
-      }
-    } else if (text === 'Ghost Rider') {
-      if (this.pile.length && this.room(ME, loc)) this.revive(this.chance.pick(this.pile), loc)
-    } else if (text === 'Hela') {
-      const byCost = new Map<number, string[]>()
-      for (const card of this.pile) byCost.set(this.cost(card), [...(byCost.get(this.cost(card)) ?? []), card])
-      for (const cost of [...byCost.keys()].sort((a, b) => a - b)) {
-        const card = this.chance.pick(byCost.get(cost)!)
-        const open = LOCS.filter((l) => this.room(ME, l))
-        if (open.length) this.revive(card, this.chance.pick(open))
-      }
-    }
-  }
   /** Run a card's On Reveal, as many times as it repeats here. */
   trigger(side: Side, loc: number, unit: Unit) {
     const place = this.place(loc)
@@ -222,8 +185,7 @@ export class Game {
     const times = 1 + (place === 'Kamar-Taj' ? 1 : 0) + this.ongoing('Wong', side, loc)
     for (let i = 0; i < times; i++) {
       if (this.ongoing('Cosmo', ME, loc) || this.ongoing('Cosmo', OPP, loc)) return
-      if (side === ME) this.onReveal(unit.text, loc)
-      else ON_REVEAL[unit.text]?.(this, loc, unit)
+      ON_REVEAL[unit.text]?.(this, side, loc, unit)
     }
   }
   reveal(side: Side, loc: number, unit: Unit, playedHere: number) {
@@ -232,8 +194,7 @@ export class Game {
     if (place === 'Proscenium' || (place === "Josie's" && playedHere >= 2)) unit.power += 2
     this.filled(side, loc)
     this.trigger(side, loc, unit)
-    if (side === ME) this.myLast = unit
-    else this.oppLast = unit
+    this.last[side] = unit
     if (this.board[side][loc].includes(unit)) this.afterPlay(side, loc, unit)
   }
   afterPlay(side: Side, loc: number, unit: Unit) {
@@ -258,10 +219,10 @@ export class Game {
         break
       case "Luke's Bar":
         take()
-        if (side === ME) this.hand.push(unit.name)
+        this.draw(side, unit)
         break
       case 'Cloning Vats':
-        if (side === ME) this.hand.push(unit.name)
+        this.draw(side, unit)
         break
       case 'Bar Sinister':
         while (this.room(side, loc)) here.push(new Unit(unit.name, unit.power, unit.cost))
@@ -331,37 +292,42 @@ export class Game {
           const [start, unit] = this.chance.pick(movable)
           this.move(side, start, unit, loc)
         }
-      } else if (place === 'Ta Lo' && this.hand.length) {
-        const name = this.chance.pick(this.hand)
-        this.handPower[name] = (this.handPower[name] ?? 0) + 1
-      }
+      } else if (place === 'Ta Lo')
+        for (const side of SIDES) {
+          const hand = this.hands[side]
+          if (!hand.length) continue
+          const i = this.pick(side, [...hand.keys()])
+          hand[i] = [hand[i][0], hand[i][1], hand[i][2] + 1]
+        }
     }
-    for (const [loc, unit] of this.everyone(OPP)) {
-      if (!['Isca the Unbeaten', 'Adam Warlock', 'Attuma'].includes(unit.text)) continue
-      const [mine, theirs] = this.powers(loc).map(sum)
-      if (unit.text === 'Isca the Unbeaten') {
-        if (theirs < mine) unit.power *= 2
-      } else if (unit.text === 'Adam Warlock') {
-        if (theirs <= mine) unit.power++
-      } else {
-        const shown = this.shown(OPP, loc)
-        const own = shown.find(([u]) => u === unit)?.[1] ?? -Infinity
-        const weaker = shown.filter(([u, p]) => u !== unit && p < own).map(([u]) => u)
-        if (weaker.length) this.destroy(OPP, loc, this.luck.choice(weaker))
+    for (const side of SIDES)
+      for (const [loc, unit] of this.everyone(side)) {
+        if (!['Isca the Unbeaten', 'Adam Warlock', 'Attuma'].includes(unit.text)) continue
+        const totals = this.powers(loc).map(sum)
+        const ahead = totals[side] - totals[1 - side]
+        if (unit.text === 'Isca the Unbeaten') {
+          if (ahead < 0) unit.power *= 2
+        } else if (unit.text === 'Adam Warlock') {
+          if (ahead <= 0) unit.power++
+        } else {
+          const shown = this.shown(side, loc)
+          const own = shown.find(([u]) => u === unit)?.[1] ?? -Infinity // another Attuma may have destroyed this one
+          const weaker = shown.filter(([, p]) => p < own).map(([u]) => u)
+          if (weaker.length) this.destroy(side, loc, this.pick(side, weaker))
+        }
       }
-    }
-    for (let left = this.hand.filter((c) => c === 'Black Cat').length; left > 0; left--) this.discard([this.hand.indexOf('Black Cat')])
+    for (const side of SIDES)
+      for (let left = this.hands[side].filter(([c]) => c === 'Black Cat').length; left > 0; left--)
+        this.discard(side, this.hands[side].findIndex(([c]) => c === 'Black Cat'))
   }
   endOfGame() {
-    for (const [loc, unit] of this.everyone(ME))
-      if (unit.text === 'Dracula' && this.place(loc) !== 'Deep Space') {
-        const eaten = this.discard(this.hand.map((_, i) => i))
-        if (eaten) unit.power += this.power(eaten)
-      }
-    for (const [loc, unit] of this.everyone(OPP))
-      if (unit.text === 'Dracula' && this.place(loc) !== 'Deep Space' && this.oppHand.length) {
-        const eaten = this.luck.choice(this.oppHand)
-        if (this.oppDiscard(eaten)) unit.power += eaten[2]
+    for (const side of SIDES)
+      for (const [loc, unit] of this.everyone(side)) {
+        const hand = this.hands[side]
+        if (unit.text !== 'Dracula' || this.place(loc) === 'Deep Space' || !hand.length) continue
+        const i = this.pick(side, [...hand.keys()])
+        const power = hand[i][2]
+        if (this.discard(side, i)) unit.power += power
       }
   }
 
@@ -376,7 +342,7 @@ export class Game {
     const cards = [this.seen(ME, loc), this.seen(OPP, loc)]
     let rows = SIDES.map((side) => {
       const here = cards[side], enemies = cards[1 - side].length
-      const held = side === ME ? this.hand.length : this.oppHand.length
+      const inHand = this.hands[side].length
       let blue = 0, kazar = 0, patriot = 0, captain = 0
       if (this.board[side].some((l) => l.some((u) => TEAM_BOOSTS.has(u.text)))) {
         blue = this.ongoingAnywhere('Blue Marvel', side)
@@ -392,7 +358,7 @@ export class Game {
         if (unit.text === 'Blue Marvel') power -= this.ongoingTimes(side, loc, unit)
         if (patriot && (NO_ABILITY.has(unit.name) || !unit.text)) power += 2 * patriot
         if (captain && this.isOngoing(unit) && unit.text !== 'Captain America') power += 2 * captain
-        const own = this.selfBoost(unit.text, here.length, enemies, held)
+        const own = this.selfBoost(side, unit.text, here.length, enemies, inHand)
         if (own) power += own * this.ongoingTimes(side, loc, unit)
         if (place === 'Lake Hellas' && this.knownCost(unit) === 1) power += 2
         if (place === 'Washington D.C.' && NO_ABILITY.has(unit.name)) power += 3
@@ -410,9 +376,9 @@ export class Game {
     }
     return rows
   }
-  selfBoost(text: string, here: number, enemies: number, held: number): number {
+  selfBoost(side: Side, text: string, here: number, enemies: number, held: number): number {
     switch (text) {
-      case 'Morbius': return 2 * this.oppDiscards
+      case 'Morbius': return 2 * this.discards[side]
       case 'Knull': return this.destroyedPower
       case 'Devil Dinosaur': return 2 * held
       case 'Punisher': return enemies
@@ -482,8 +448,8 @@ export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance)
   const ahead = leader(game.totals(), turn.locations) // whoever is winning reveals first
   const queue: [number, Unit][][] = [[], []]
   for (const [name, loc] of plays) {
-    game.hand.splice(game.hand.indexOf(name), 1)
-    const unit = new Unit(name, game.power(name), costOf(turn, name), false)
+    game.hands[ME].splice(game.hands[ME].findIndex(([c]) => c === name), 1)
+    const unit = new Unit(name, held(turn, name)[2], costOf(turn, name), false)
     game.board[ME][loc].push(unit)
     queue[ME].push([loc, unit])
   }
@@ -497,9 +463,26 @@ export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance)
   for (const side of [first, (1 - first) as Side]) {
     for (const [loc, unit] of queue[side])
       if (game.board[side][loc].includes(unit)) game.reveal(side, loc, unit, queue[side].filter(([l]) => l === loc).length)
-    if (side === OPP) game.oppDiscards += reply.discards
+    if (side === OPP) game.discards[OPP] += reply.discards
   }
   game.endOfTurn()
   game.endOfGame()
   return game
 }
+
+/** Locations with room where this card can be played. solver.ts checks Energy and Morag. */
+export function openSpots(turn: Turn, side: Side, card: Held): number[] {
+  const [name, , power] = card
+  if (name === 'The Infinaut' && (side === OPP || turn.lastTurn.length)) return [] // assume they played last turn
+  const cost = price(turn, side, card, turn.destroyed)
+  const found = LOCS.filter((l) =>
+    turn.board[side][l].length < capacity(turn, l) &&
+    allows(turn, l, cost, power) &&
+    !(name === 'Giganto' && l > 0) &&
+    !(side === ME && turn.locations[l] === 'Brooklyn Bridge' && turn.lastTurn.includes(l)))
+  if (name !== 'Crossbones' || !found.length) return found
+  const now = new Game(turn, new Chance(), NOTHING).totals()
+  return found.filter((l) => now[l][side] > now[l][1 - side])
+}
+
+export const NOTHING: Reply = { name: 'nothing', cards: [], discards: 0, hand: [], seed: 0 }

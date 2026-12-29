@@ -1,7 +1,7 @@
 /** Try every legal final turn and rank them by chance of winning. */
-import { cushion, leader, resolve } from './game.ts'
+import { cushion, leader, openSpots, resolve } from './game.ts'
 import { outcomes } from './luck.ts'
-import { canPlay, capacity, costOf } from './rules.ts'
+import { capacity, held, price } from './rules.ts'
 import type { Belief, Play, Reply, Totals, Turn } from './types.ts'
 import { ME } from './types.ts'
 
@@ -16,13 +16,14 @@ const LOCS = [0, 1, 2]
 /** Every legal play, including the order cards are played in. */
 export function legalPlays(turn: Turn): Play[][] {
   const room = LOCS.map((l) => capacity(turn, l) - turn.board[ME][l].length)
-  const spots = turn.hand.map((name) => LOCS.filter((l) => canPlay(turn, name, l)))
+  const spots = turn.hand.map((name) => openSpots(turn, ME, held(turn, name)))
+  const costs = turn.hand.map((name) => price(turn, ME, held(turn, name), turn.destroyed))
   const found = new Map<string, Play[]>()
   const taken = turn.hand.map(() => false)
   const walk = (plays: Play[], energy: number) => {
     found.set(JSON.stringify(plays), plays)
     turn.hand.forEach((name, i) => {
-      const left = energy - costOf(turn, name)
+      const left = energy - costs[i]
       if (taken[i] || left < 0) return
       taken[i] = true
       for (const loc of spots[i]) {
@@ -41,25 +42,28 @@ export function legalPlays(turn: Turn): Play[][] {
 /** The same cards in the same places, whatever the order. */
 export const placement = (plays: Play[]) => plays.map(([name, loc]) => `${name}@${loc}`).sort().join(',')
 
-export const ends = (turn: Turn, plays: Play[], reply: Reply): [number, Totals][] =>
-  outcomes((chance) => resolve(turn, plays, reply, chance).totals())
+export const ends = (turn: Turn, plays: Play[], reply: Reply, limit?: number): [number, Totals][] =>
+  outcomes((chance) => resolve(turn, plays, reply, chance).totals(), limit)
+
+/** Enough random outcomes per reply: there are hundreds of replies to average over. */
+const OUTCOMES = 40
 
 /** Win chance and average cushion against one reply. */
-export function judge(turn: Turn, plays: Play[], reply: Reply): [number, number] {
+export function judge(turn: Turn, plays: Play[], reply: Reply, limit = OUTCOMES): [number, number] {
   let chance = 0, lead = 0
-  for (const [p, result] of ends(turn, plays, reply)) {
+  for (const [p, result] of ends(turn, plays, reply, limit)) {
     if (leader(result, turn.locations) > 0) chance += p
     lead += p * cushion(result, turn.locations)
   }
   return [chance, lead]
 }
 
-export function score(turn: Turn, options: Play[][], beliefs: Belief[]): Ranked[] {
+export function score(turn: Turn, options: Play[][], beliefs: Belief[], limit = OUTCOMES): Ranked[] {
   const best = new Map<string, Ranked>()
   for (const plays of options) {
     let chance = 0, lead = 0
     for (const [p, reply] of beliefs) {
-      const [c, l] = judge(turn, plays, reply)
+      const [c, l] = judge(turn, plays, reply, limit)
       chance += p * c
       lead += p * l
     }

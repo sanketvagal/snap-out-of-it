@@ -98,15 +98,15 @@ class DeckMatch:
         """Possible sets of hidden cards, as lists of card numbers."""
         with np.errstate(all="ignore"):    # numpy on Macs warns about correct results here
             chance = self.posterior(shown[None])[0].astype(np.float64)
-        seen, popular = np.flatnonzero(shown), self.share / self.share.sum()
+        seen, popular = np.flatnonzero(shown), np.cumsum(self.share, dtype=np.float64)
         picks = []
         for deck in rng.choice(len(chance), count, p=chance / chance.sum()):
             hidden = rng.permutation(np.setdiff1d(np.flatnonzero(self.decks[deck]), seen))[:12 - len(seen)]
-            hidden = [c for c in hidden if rng.random() >= self.doubt]
-            while len(hidden) < 12 - len(seen):
-                card = rng.choice(len(popular), p=popular)
-                if card not in seen and card not in hidden:
-                    hidden.append(card)
+            for i in np.flatnonzero(rng.random(len(hidden)) < self.doubt):
+                card = hidden[i]
+                while card in seen or card in hidden:
+                    card = np.searchsorted(popular, rng.random() * popular[-1], "right")
+                hidden[i] = card
             picks.append([int(c) for c in hidden])
         return picks
 
