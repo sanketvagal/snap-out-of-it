@@ -2,6 +2,7 @@ import { useMemo, useState } from 'preact/hooks'
 import { Board } from '../components/Board.tsx'
 import { Hand } from '../components/Hand.tsx'
 import { Results } from '../components/Results.tsx'
+import { TurnBar } from '../components/TurnBar.tsx'
 import { Verdict } from '../components/Verdict.tsx'
 import { costOf } from '../engine/rules.ts'
 import type { Play } from '../engine/types.ts'
@@ -47,7 +48,7 @@ export function LostMatch({ match }: { match: Match }) {
   return (
     <>
       <p class="intro">I lost this Marvel Snap match on the last turn. Win two of the three locations to do better than I did.</p>
-      <div class="table">
+      <div class="table match">
         <Board
           spots={board}
           locations={turn.locations}
@@ -59,13 +60,14 @@ export function LostMatch({ match }: { match: Match }) {
         {ending ? (
           <Verdict ending={ending} replyText={match.replyText} again={() => change([])} />
         ) : (
-          <>
-            <Hand cards={hand} energy={energyLeft(turn, plays)} selected={selected} select={setSelected} />
-            <div class="actions">
-              <button class="main" onClick={() => { setSelected(null); setEnding(finish(turn, plays, reply, beliefs)) }}>End turn</button>
-              <button onClick={() => change(match.played)}>Show what I played</button>
-            </div>
-          </>
+          <div class="dock">
+            <Hand cards={hand} selected={selected} select={setSelected} />
+            <TurnBar
+              energy={energyLeft(turn, plays)}
+              undo={plays.length ? () => change(plays.slice(0, -1)) : undefined}
+              end={() => { setSelected(null); setEnding(finish(turn, plays, reply, beliefs)) }}
+            />
+          </div>
         )}
       </div>
 
@@ -80,6 +82,7 @@ export function LostMatch({ match }: { match: Match }) {
               {progress === null ? 'Find the best play' : `Solving, ${Math.round(progress * 100)}%`}
             </button>
             {error && <p role="alert">{error}</p>}
+            <button onClick={() => change(match.played)}>Show what I played</button>
           </section>
         )}
       </aside>
