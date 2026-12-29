@@ -94,6 +94,22 @@ class DeckMatch:
         match = self.posterior(shown) @ self.decks
         return finish((1 - self.doubt) * match + self.doubt * self.share, shown)
 
+    def sample(self, shown, count, rng):
+        """Possible sets of hidden cards, as lists of card numbers."""
+        with np.errstate(all="ignore"):    # numpy on Macs warns about correct results here
+            chance = self.posterior(shown[None])[0].astype(np.float64)
+        seen, popular = np.flatnonzero(shown), self.share / self.share.sum()
+        picks = []
+        for deck in rng.choice(len(chance), count, p=chance / chance.sum()):
+            hidden = rng.permutation(np.setdiff1d(np.flatnonzero(self.decks[deck]), seen))[:12 - len(seen)]
+            hidden = [c for c in hidden if rng.random() >= self.doubt]
+            while len(hidden) < 12 - len(seen):
+                card = rng.choice(len(popular), p=popular)
+                if card not in seen and card not in hidden:
+                    hidden.append(card)
+            picks.append([int(c) for c in hidden])
+        return picks
+
 
 class Archetypes:
     """The scoring rule SnapCompanion uses, on archetypes found with k-means.

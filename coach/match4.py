@@ -21,6 +21,9 @@ PLAYED = (("Lady Sif", LEFT), ("Black Cat", RIGHT), ("Blade", MIDDLE))
 ACTUAL_REPLY = Reply("M.O.D.O.K., 13 discards", (("M.O.D.O.K.", 7, MIDDLE),), 13)
 ACTUAL_RESULT = [(26, 34), (4, 11), (46, 28)]
 
+# They drew 9 cards and had played 4. I didn't note the one Gamma Lab turned into Hulk.
+SHOWN, HAND_SIZE = ["Wong", "Mystique", "Morbius"], 5
+
 # My guesses at what they could have played, and how likely each one was.
 BELIEFS = [
     (0.20, ACTUAL_REPLY),

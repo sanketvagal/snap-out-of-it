@@ -102,6 +102,11 @@ def cost(turn, name, destroyed=None):
     value = CARDS[name][0] + turn.hand_cost.get(name, 0)
     if name == "Death":
         value -= turn.destroyed if destroyed is None else destroyed
+    return place_cost(turn, value)
+
+
+def place_cost(turn, value):
+    """A card's cost after the locations have changed it."""
     value = printed = max(value, 0)
     for place in turn.locations:
         if (place == "Elysium" or (place == "Titan" and printed == 6)
@@ -111,20 +116,26 @@ def cost(turn, name, destroyed=None):
 
 
 def can_play(turn, name, loc):
-    """Location rules only. solver.py checks Energy, open spots and Morag."""
-    place, price = turn.locations[loc], cost(turn, name)
+    """solver.py checks Energy, open spots and Morag."""
     if name == "The Infinaut" and turn.last_turn:
         return False
+    if turn.locations[loc] == "Brooklyn Bridge" and loc in turn.last_turn:
+        return False
+    return allows(turn, loc, cost(turn, name), CARDS[name][1] + turn.hand_power.get(name, 0))
+
+
+def allows(turn, loc, price, power):
+    """Can either player put a card with this cost and Power here?"""
+    place = turn.locations[loc]
     if "Eternals' Ark" in turn.locations and place != "Eternals' Ark":
         return False
     return not (
         place in ("Sanctum Sanctorum", "Flooded", "Kyln")
         or (place == "The Vault" and turn.number == 6)
-        or (place == "Pit of Exile" and CARDS[name][1] + turn.hand_power.get(name, 0) >= 10)
+        or (place == "Pit of Exile" and power >= 10)
         or (place == "Hellfire Club" and price == 1)
         or (place == "The Big House" and price >= 4)
-        or (place == "Crimson Cosmos" and price <= 3)
-        or (place == "Brooklyn Bridge" and loc in turn.last_turn))
+        or (place == "Crimson Cosmos" and price <= 3))
 
 
 class Game:
@@ -413,12 +424,20 @@ def leader(result, places):
     return (margin > 0) - (margin < 0)
 
 
+def cushion(result, places):
+    """My lead at my second safest location, because two locations win the game."""
+    leads = sorted((m - o) * (-1 if place == "Bar With No Name" else 1)
+                   for (m, o), place in zip(result, places) if place != "Cancun")
+    return leads[-2] if len(leads) > 1 else leads[0]
+
+
 def play_out(turn, plays, reply, chance):
     """Resolve the whole turn. Returns [(mine, theirs)] per location."""
     return resolve(turn, plays, reply, chance).totals()
 
 
-def resolve(turn, plays, reply, chance):
+def resolve(turn, plays, reply, chance, last=True):
+    """The finished Game. last=False stops before end of game effects."""
     game = Game(turn, chance)
     ahead = leader(game.totals(), turn.locations)      # whoever is winning reveals first
     queue = {ME: [], OPP: []}
@@ -443,5 +462,6 @@ def resolve(turn, plays, reply, chance):
         if side == OPP:
             game.opp_discards += reply.discards
     game.end_of_turn()
-    game.end_of_game()
+    if last:
+        game.end_of_game()
     return game

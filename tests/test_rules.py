@@ -151,6 +151,11 @@ class Locations(unittest.TestCase):
         self.assertEqual(leader(score, ("Cancun", "Ruins", "Ruins")), -1)       # 1-1, they have more Power
         self.assertEqual(leader([(1, 1)] * 3, ("Ruins",) * 3), 0)
 
+    def test_ties_go_to_the_safer_play(self):
+        t = turn(["Blade", "Lady Sif"], mine=((("A", 9),), (("B", 1),), ()), energy=4)
+        chance, plays = rank(t, [(1, NOTHING)])[0]
+        self.assertEqual((chance, sorted(plays)), (1, [("Blade", MIDDLE), ("Lady Sif", MIDDLE)]))
+
     def test_where_cards_can_go(self):
         def spots(place, card, **more):
             return {p[0][1] for p in legal_plays(turn([card], places=(place, "Ruins", "Ruins"), **more)) if p}

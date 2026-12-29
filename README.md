@@ -5,7 +5,8 @@ tries every legal play and ranks them by win chance.
 
 I was playing with an AI chatbot as my coach. On turn 6 it told me to give up the middle, and I
 lost that location 11-4 and the match with it. The same cards played in the middle would have
-won it 14-11. That turn is saved in `coach/match4.py`, and the solver gets it right.
+won it 14-11. That turn is saved in `coach/match4.py`. The solver finds the winning play when
+M.O.D.O.K. is on its list of possible replies.
 
 ## Run it
 
@@ -63,14 +64,42 @@ better with 22.7%.
 
 People chose to publish these decks, so they aren't a fair sample of who you meet on the ladder.
 
+## Using the guesses in the solver
+
+```
+python3 -m coach --predict
+python3 -m coach.evaluate
+```
+
+`coach/opponent.py` deals 300 hands the opponent could have and works out what a simple player
+would do with each one: spend the most Energy, usually in the spot that helps most. The solver
+then looks for the play that beats the most of them.
+
+I tested this on 900 simulated games against decks from September and October. The solver chose
+turn 6, and the opponent's real hand decided who won.
+
+| What the solver assumed | Won |
+|---|---|
+| The opponent does nothing | 76.6% |
+| They have any recent deck | 86.5% |
+| They have the deck the predictor guessed | 87.1% |
+| It knows their exact play | 89.1% |
+
+So planning for a reply helps a lot. Knowing which deck they have added 0.6 points, and with
+900 games that could be luck (the 95% range is -0.3 to +1.5).
+
+It also doesn't fix the turn I lost. With `--predict`, the solver ranks my losing play first and
+gives it 100%. It counts the opponent's cards at their printed Power, so it has no idea what
+Odin or a doubled M.O.D.O.K. can do.
+
 ## What's missing
 
-The solver doesn't use the predictor yet. Its win chances still come from plays I made up, so
-they aren't real odds.
+The biggest gap is the opponent's card text. Until the solver knows more of it, the win chances
+are too high.
 
 It only knows the 12 cards in my Hela deck, and it only works on turn 6 or later. For the
-opponent's cards, it knows what Cosmo, Red Skull and Morbius do. Everything else is just a
-number on the board. It doesn't say when to Snap or retreat.
+opponent's cards, it knows what Cosmo, Red Skull and Morbius do, and a little about M.O.D.O.K.
+Everything else is just a number on the board. It doesn't say when to Snap or retreat.
 
 I also had to guess a few rules that the card text doesn't explain:
 

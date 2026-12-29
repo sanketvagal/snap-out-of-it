@@ -40,3 +40,8 @@ def load_decks(cards, years=(2025, 2026)):
     decks = sorted(((month, deck, len(who)) for (month, deck), who in posters.items()),
                    key=lambda d: (d[0], sorted(d[1])))
     return decks, dropped
+
+
+def load_power():
+    """{card id: printed Power}"""
+    return {c["carddefid"]: int(c["power"]) for c in read("cards.csv") if c["status"] == "released"}

@@ -1,7 +1,7 @@
 """Try every legal final turn and rank them by chance of winning."""
 from itertools import permutations, product
 
-from .engine import ME, can_play, capacity, cost, leader, outcomes, play_out
+from .engine import ME, can_play, capacity, cost, cushion, leader, outcomes, play_out
 
 
 def legal_plays(turn):
@@ -20,17 +20,38 @@ def legal_plays(turn):
                     yield tuple(zip(cards, locs))
 
 
+def judge(turn, plays, reply):
+    """(win chance, average cushion) against one reply."""
+    chance = lead = 0
+    for p, result in outcomes(lambda c: play_out(turn, plays, reply, c)):
+        chance += p * (leader(result, turn.locations) > 0)
+        lead += p * cushion(result, turn.locations)
+    return chance, lead
+
+
 def win_chance(turn, plays, reply):
-    return sum(p for p, result in outcomes(lambda c: play_out(turn, plays, reply, c))
-               if leader(result, turn.locations) > 0)
+    return judge(turn, plays, reply)[0]
 
 
-def rank(turn, beliefs):
-    """beliefs: [(probability, Reply)]. Returns [(win chance, plays)], best first."""
+def rank(turn, beliefs, quick=12, keep=20):
+    """beliefs: [(probability, Reply)]. Returns [(win chance, plays)], best first.
+
+    Plays with the same win chance are sorted by cushion. With many beliefs, it tries every
+    play on the likeliest few, then only the best `keep` plays on all of them.
+    """
+    options = list(legal_plays(turn))
+    if len(beliefs) > quick:
+        likeliest = sorted(beliefs, key=lambda b: -b[0])[:quick]
+        options = [plays for _, plays in score(turn, options, likeliest)[:keep]]
+    return score(turn, options, beliefs)
+
+
+def score(turn, options, beliefs):
     best = {}
-    for plays in legal_plays(turn):
-        chance = sum(p * win_chance(turn, plays, reply) for p, reply in beliefs)
+    for plays in options:
+        judged = [(p, *judge(turn, plays, reply)) for p, reply in beliefs]
+        value = (round(sum(p * c for p, c, _ in judged), 9), round(sum(p * l for p, _, l in judged), 9))
         key = tuple(sorted(plays))         # keep only the best order of the same placement
-        if key not in best or chance > best[key][0] + 1e-9:
-            best[key] = (chance, plays)
-    return sorted(best.values(), key=lambda r: -r[0])
+        if key not in best or value > best[key][0]:
+            best[key] = (value, plays)
+    return [(value[0], plays) for value, plays in sorted(best.values(), key=lambda r: r[0], reverse=True)]
