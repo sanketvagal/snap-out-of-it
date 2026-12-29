@@ -4,13 +4,13 @@ I play cards from the deck in cards.py. The opponent's turn is a Reply: cards th
 up and discards that happen. effects.py has their On Reveal texts, and the Ongoing ones are
 here. The rules I had to guess are in README.md.
 """
-import random
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
 from . import locations
 from .cards import CARDS, NO_ABILITY, ONGOING
+from .luck import Luck
 
 LEFT, MIDDLE, RIGHT = 0, 1, 2
 ME, OPP = 0, 1
@@ -159,7 +159,7 @@ class Game:
     """One playthrough of the turn. Changes its own copy of the board."""
 
     def __init__(self, turn, chance, reply=Reply("nothing")):
-        self.turn, self.chance, self.luck = turn, chance, random.Random(reply.seed)
+        self.turn, self.chance, self.luck = turn, chance, Luck(reply.seed)
         self.board = [[[Unit(u.name, u.power, u.cost, True, u.text, u.base) for u in loc] for loc in side]
                       for side in turn.board]
         self.opp_hand, self.opp_pile = list(reply.hand), list(turn.opp_discarded)
@@ -437,7 +437,8 @@ class Game:
             elif unit.text == "Adam Warlock" and theirs <= mine:
                 unit.power += 1
             elif unit.text == "Attuma":
-                weaker = [u for u, p in self.shown(OPP, loc) if u is not unit and p < dict(self.shown(OPP, loc))[unit]]
+                shown = dict(self.shown(OPP, loc))     # another Attuma may have destroyed this one
+                weaker = [u for u, p in shown.items() if unit in shown and p < shown[unit]]
                 if weaker:
                     self.destroy(OPP, loc, self.luck.choice(weaker))
         for _ in range(self.hand.count("Black Cat")):

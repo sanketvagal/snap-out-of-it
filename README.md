@@ -8,7 +8,28 @@ lost that location 11-4 and the match with it. The same cards played in the midd
 won it 14-11. That turn is saved in `coach/match4.py`. The solver finds the winning play when
 M.O.D.O.K. is on its list of possible replies.
 
-## Run it
+## The website
+
+`web/` lets you play the turn I lost, see what my opponent did, and ask the solver for a better
+play. It runs in the browser, with no server.
+
+```
+cd web
+npm install
+npm run dev
+npm test
+```
+
+It uses TypeScript, Preact and Vite. The rules are written twice, in Python and in TypeScript, so
+`python3 -m coach.export check` makes random turns and `npm test` checks that both engines end
+them the same way. They agreed on 12,001 random turns, and the 200 in the repo run on every push.
+
+The browser version tries all 242 plays against 881 replies in around a second on my
+laptop, because it is faster code and splits the work across threads.
+
+To add a match, export its data with `coach/export.py` and describe it in `web/src/match.ts`.
+
+## Run the Python version
 
 You need Python 3.9 or newer. The solver has nothing to install.
 
@@ -73,32 +94,33 @@ python3 -m coach.evaluate
 
 `coach/opponent.py` deals 1,000 hands the opponent could have and works out what a decent player
 would do with each one. `coach/effects.py` has what their cards do. The solver then looks for the
-play that beats the most of them. It takes about 30 seconds.
+play that beats the most of them. It takes about 40 seconds in Python.
 
 I tested this on 700 simulated games against decks from September and October, with no location
 effects. The solver chose turn 6, and the opponent's real hand decided who won.
 
 | What the solver assumed | Won |
 |---|---|
-| The opponent does nothing | 70.9% |
-| They have any recent deck | 78.7% |
-| They have the deck the predictor guessed | 79.8% |
+| The opponent does nothing | 71.1% |
+| They have any recent deck | 79.4% |
+| They have the deck the predictor guessed | 80.1% |
 | It knows their exact play | 83.8% |
 
-Planning for a reply helps a lot. Knowing which deck they have added 1 point, and that could
-still be luck (the 95% range is -0.1 to +2.2).
+Planning for a reply helps a lot. Knowing which deck they have added 0.7 points, and that could
+still be luck (the 95% range is -0.5 to +1.9).
 
-On the turn I lost, it puts Blade and Dracula in the middle and Black Cat on the left. That beats
-what my opponent really did, and it picked the same play with 12 different random seeds. The play
-I made came around 20th out of 77. This is one match, and I used it while building the solver,
-so it doesn't prove much on its own.
+On the turn I lost, I ran it with 12 different random seeds. For 11 of them it put Blade and
+Dracula in the middle and Black Cat on the left, which beats what my opponent really did. The
+other time it moved Blade to the right, and that loses. The play I made came between 24th and
+38th out of 77. This is one match, and I used it while building the solver, so it doesn't prove
+much on its own.
 
 ## What's missing
 
 The engine has rules for 80 of the 582 released cards. In simulated games, those are 37% of the
 cards opponents play on turn 6, and another 4% have no text. The rest count at printed Power.
 The simulated games have the same gap, so expect real results to be worse. Even there it was a
-little too sure of itself: it expected to win 82.4% of the games and won 79.8%.
+little too sure of itself: it expected to win 82.5% of the games and won 80.1%.
 
 You can only use the 12 cards in my Hela deck, and it only works on turn 6 or later. It doesn't
 say when to Snap or retreat.

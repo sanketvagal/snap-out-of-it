@@ -55,7 +55,7 @@ def respond(turn, hand, energy, rng):
         left = tuple(sorted(c for i, c in enumerate(hand) if i not in group)) if texts & USES_HAND else ()
         return Reply(" + ".join(names) or "nothing",
                      tuple((hand[i][0], hand[i][2], l, hand[i][1]) for i, l in plays), 0, left,
-                     rng.randrange(4) if texts & ON_REVEAL.keys() else 0)
+                     rng.randrange(2 ** 32) if texts & ON_REVEAL.keys() else 0)
 
     if rng.random() < RANDOM_SPOT:
         return reply(rng.choice(options[most]))

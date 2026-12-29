@@ -89,6 +89,10 @@ class Effects(unittest.TestCase):
                 self.assertEqual(self.theirs(*cards), expected)
         self.assertEqual(self.theirs(("Knull", 0, LEFT), destroyed_power=30), (30, 0, 0))
 
+    def test_an_attuma_can_destroy_another(self):
+        game = resolve(turn(([("Attuma", 7), ("Attuma", 10)], (), ())), (), Reply("nothing"), Chance())
+        self.assertEqual([u.power for u in game.board[OPP][LEFT]], [10])
+
     def test_galactus_needs_to_win_alone(self):
         mine = ((("A", 3),), (("B", 20),), (("C", 20),))
         self.assertEqual(self.after(("Galactus", 6, LEFT), mine=mine).totals(), [(3, 6), (0, 0), (0, 0)])
