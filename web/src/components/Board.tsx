@@ -5,12 +5,14 @@ import { CardFace, Picture } from './Card.tsx'
 
 const SIDE = ['left', 'middle', 'right']
 
-function Placed({ card, onRemove, grab, away }: { card: Shown; onRemove?: () => void; grab?: (e: PointerEvent) => void; away?: boolean }) {
-  const face = <CardFace name={card.name} cost={CARDS[card.name]?.[0]} power={card.power} />
-  return onRemove ? (
-    <button class={away ? 'slot fresh away' : 'slot fresh'} onClick={onRemove} onPointerDown={grab} title={card.name} aria-label={`Take back ${card.name}, played ${card.order}`}>{face}</button>
-  ) : (
-    <div class="slot" role="img" title={card.name} aria-label={`${card.name}, ${card.power} Power`}>{face}</div>
+function Placed({ card, read, grab, away }: { card: Shown; read: () => void; grab?: (e: PointerEvent) => void; away?: boolean }) {
+  return (
+    <button
+      class={`slot ${card.order ? 'fresh' : ''} ${away ? 'away' : ''}`} title={card.name} onClick={read} onPointerDown={grab}
+      aria-label={card.order ? `${card.name}, played ${card.order}` : `${card.name}, ${card.power} Power`}
+    >
+      <CardFace name={card.name} cost={CARDS[card.name]?.[0]} power={card.power} />
+    </button>
   )
 }
 
@@ -25,13 +27,13 @@ interface Props {
   texts: string[]
   canPlace: (loc: number) => boolean
   place: (loc: number) => void
-  takeBack: (order: number) => void
+  read: (card: Shown) => void // opens the large version
   grab: (card: Shown) => (e: PointerEvent) => void // starts dragging a card placed this turn
   dragged: number | null // the order of the placed card being dragged
   over: string | null // the location a dragged card is above
 }
 
-export function Board({ spots, locations, texts, canPlace, place, takeBack, grab, dragged, over }: Props) {
+export function Board({ spots, locations, texts, canPlace, place, read, grab, dragged, over }: Props) {
   return (
     <section class="arena" aria-label="Board">
       {spots.map(({ cards, totals: [mine, theirs] }, loc) => {
@@ -39,7 +41,7 @@ export function Board({ spots, locations, texts, canPlace, place, takeBack, grab
         return (
           <div class={`zone ${open ? 'open' : ''} ${open && over === String(loc) ? 'over' : ''}`} key={loc} data-drop={loc}>
             <div class="slots theirs" role="group" aria-label={`Their cards, ${SIDE[loc]}`}>
-              {cards[OPP].map((card, i) => <Placed key={i} card={card} />)}
+              {cards[OPP].map((card, i) => <Placed key={i} card={card} read={() => read(card)} />)}
               {empty(SLOTS - cards[OPP].length)}
             </div>
             <div class={`tile ${mine > theirs ? 'ahead' : mine < theirs ? 'behind' : ''}`}>
@@ -55,7 +57,7 @@ export function Board({ spots, locations, texts, canPlace, place, takeBack, grab
               {cards[ME].map((card, i) => (
                 <Placed
                   key={i} card={card} away={!!card.order && card.order === dragged}
-                  onRemove={card.order ? () => takeBack(card.order!) : undefined} grab={card.order ? grab(card) : undefined}
+                  read={() => read(card)} grab={card.order ? grab(card) : undefined}
                 />
               ))}
               {empty(SLOTS - cards[ME].length, open)}

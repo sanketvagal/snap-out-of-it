@@ -16,12 +16,3 @@ export const lostMatch: Match = {
   replyText: 'They played M.O.D.O.K. in the middle. With two Wongs there, they discarded 13 cards and Morbius grew to 31.',
   places: ['The strongest card here gets +3 Power.', 'It already gave each location a Squirrel.', 'It already turned the cards here into Hulks.'],
 }
-
-/** What the cards in my hand do. */
-export const CARD_TEXT: Record<string, string> = {
-  'Lady Sif': 'Discards your highest-Cost card.',
-  Hela: 'Brings back every card you discarded, at random locations.',
-  Dracula: 'When the game ends, discards a card from your hand and gains its Power.',
-  Blade: 'Discards the rightmost card in your hand.',
-  'Black Cat': "Discards herself if she's in your hand when the turn ends.",
-}
