@@ -1,16 +1,25 @@
 import { useMemo, useState } from 'preact/hooks'
 import { Board } from '../components/Board.tsx'
+import { CardFace } from '../components/Card.tsx'
 import { Hand } from '../components/Hand.tsx'
 import { Results } from '../components/Results.tsx'
 import { TurnBar } from '../components/TurnBar.tsx'
 import { Verdict } from '../components/Verdict.tsx'
-import { costOf } from '../engine/rules.ts'
+import { useDrag } from '../drag.ts'
+import { CARDS, costOf } from '../engine/rules.ts'
 import type { Play } from '../engine/types.ts'
 import type { Match } from '../match.ts'
 import { solve, type Solution } from '../solver/pool.ts'
 import { energyLeft, finish, legality, planned, type Ending } from '../view.ts'
 
 const LOCS = [0, 1, 2]
+
+interface Dragged {
+  name: string
+  cost: number
+  power: number
+  order: number | null // set when it was already placed this turn
+}
 
 export function LostMatch({ match }: { match: Match }) {
   const { turn, beliefs, reply } = match
@@ -34,6 +43,25 @@ export function LostMatch({ match }: { match: Match }) {
     setEnding(null)
   }
 
+  /** The plays after putting a dragged card at a location, or null if that isn't allowed. */
+  function dropped({ name, order }: Dragged, loc: number): Play[] | null {
+    if (order && plays[order - 1][1] === loc) return null
+    const next: Play[] = order ? plays.map((play, i) => (i === order - 1 ? [name, loc] : play)) : [...plays, [name, loc]]
+    return legal(next) ? next : null
+  }
+  const drag = useDrag<Dragged>((card, target) => {
+    if (target === null) return false
+    if (target === 'hand') {
+      if (card.order) takeBack(card.order)
+      return card.order !== null
+    }
+    const next = dropped(card, +target)
+    if (next) change(next)
+    return next !== null
+  })
+  const dragged = drag.held?.item ?? null
+  const takeBack = (order: number) => change(plays.filter((_, i) => i !== order - 1))
+
   async function findBest() {
     setError('')
     setProgress(0)
@@ -53,15 +81,22 @@ export function LostMatch({ match }: { match: Match }) {
           spots={board}
           locations={turn.locations}
           texts={match.places}
-          canPlace={(loc) => !ending && selected !== null && canAdd(selected, loc)}
+          canPlace={(loc) => (dragged ? dropped(dragged, loc) !== null : !ending && selected !== null && canAdd(selected, loc))}
           place={(loc) => change([...plays, [selected!, loc]])}
-          takeBack={(order) => change(plays.filter((_, i) => i !== order - 1))}
+          takeBack={takeBack}
+          grab={({ name, power, order }) => drag.start({ name, power, cost: costOf(turn, name), order: order! })}
+          dragged={dragged?.order ?? null}
+          over={drag.over}
         />
         {ending ? (
           <Verdict ending={ending} replyText={match.replyText} again={() => change([])} />
         ) : (
-          <div class="dock">
-            <Hand cards={hand} selected={selected} select={setSelected} />
+          <div class="dock" data-drop="hand">
+            <Hand
+              cards={hand} selected={selected} select={setSelected}
+              grab={(name, cost) => drag.start({ name, cost, power: CARDS[name][1], order: null })}
+              dragged={dragged && !dragged.order ? dragged.name : null}
+            />
             <TurnBar
               energy={energyLeft(turn, plays)}
               undo={plays.length ? () => change(plays.slice(0, -1)) : undefined}
@@ -70,6 +105,12 @@ export function LostMatch({ match }: { match: Match }) {
           </div>
         )}
       </div>
+
+      {drag.held && (
+        <div class="ghost" ref={drag.ghost} style={drag.held.box} aria-hidden="true">
+          <CardFace name={drag.held.item.name} cost={drag.held.item.cost} power={drag.held.item.power} />
+        </div>
+      )}
 
       <aside>
         {solution ? (

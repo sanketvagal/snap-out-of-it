@@ -9,14 +9,16 @@ interface Props {
   cards: { name: string; cost: number; playable: boolean }[]
   selected: string | null
   select: (name: string | null) => void
+  grab: (name: string, cost: number) => (e: PointerEvent) => void // starts dragging a card
+  dragged: string | null
 }
 
-export function Hand({ cards, selected, select }: Props) {
+export function Hand({ cards, selected, select, grab, dragged }: Props) {
   const picked = cards.find(({ name }) => name === selected)
   return (
     <section class="hand" aria-label="Your hand">
       <p class="about" aria-live="polite">
-        {!picked ? 'Pick a card to play.' : <>
+        {!picked ? 'Drag a card to a location, or tap it to read it.' : <>
           <strong>{picked.name}</strong> {CARD_TEXT[picked.name]} {!picked.playable && <em>You can't play this card now.</em>}
         </>}
       </p>
@@ -26,10 +28,11 @@ export function Hand({ cards, selected, select }: Props) {
           return (
             <button
               key={name}
-              class={playable ? 'held' : 'held stuck'}
+              class={`held ${playable ? '' : 'stuck'} ${dragged === name ? 'away' : ''}`}
               style={{ '--tilt': `${off * TILT}deg`, '--dip': `${off * off * DIP}px` }}
               aria-pressed={selected === name}
               aria-label={`${name}, costs ${cost}, ${CARDS[name][1]} Power${playable ? '' : ", can't be played now"}`}
+              onPointerDown={grab(name, cost)}
               onClick={() => select(selected === name ? null : name)}
             >
               <CardFace name={name} cost={cost} power={CARDS[name][1]} />
