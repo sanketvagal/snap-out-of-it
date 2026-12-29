@@ -25,8 +25,8 @@ npm test
 
 It uses TypeScript, Preact and Vite. The rules are written twice, in Python and in TypeScript.
 `python3 -m coach.export check` makes random turns, and `npm test` checks that both versions end
-them the same way and that the opponent answers the same way. They agreed on 6,002 of each, and
-200 of each run on every push.
+them the same way and that the opponent answers the same way. They agreed on 6,003 of each, and
+300 of each run on every push.
 
 A normal turn takes about 2 seconds. A hand full of random discards took about 10. In that case it
 tries every play on some of the replies first, then checks the best 60 on all of them.
@@ -54,6 +54,9 @@ outcome, so if Gambit could hit five different cards, it plays out all five.
 
 `coach/solver.py` lists the legal plays and runs each one against a list of things the opponent
 might do.
+
+`coach/effects.py` has the On Reveal abilities. `coach/triggers.py` has what cards do when they are
+destroyed, discarded or moved, after a card is played, and at the end of the turn.
 
 `coach/locations.py` has all 195 released locations. 71 of them can still change the last turn,
 and the engine has rules for those. Another 99 are over by turn 6. The other 25 raise an error,
@@ -100,33 +103,46 @@ python3 -m coach.evaluate
 ```
 
 `coach/opponent.py` deals 1,000 hands the opponent could have and works out what a decent player
-would do with each one. `coach/effects.py` has what the cards do. The solver then looks for the
-play that beats the most of them. It takes about 30 seconds in Python.
+would do with each one. The solver then looks for the play that beats the most of them. It takes
+about 45 seconds in Python.
 
 I tested this on 700 simulated games against decks from September and October, with no location
 effects. The solver chose turn 6, and the opponent's real hand decided who won.
 
 | What the solver assumed | Won |
 |---|---|
-| The opponent does nothing | 73.0% |
-| They have any recent deck | 81.3% |
-| They have the deck the predictor guessed | 82.1% |
-| It knows their exact play | 85.9% |
+| The opponent does nothing | 66.4% |
+| They have any recent deck | 74.3% |
+| They have the deck the predictor guessed | 75.1% |
+| It knows their exact play | 81.0% |
 
-Planning for a reply helps a lot. Knowing which deck they have added 0.8 points, and that could
-still be luck (the 95% range is -0.4 to +2.0).
+Planning for a reply helps a lot. Knowing which deck they have added 0.9 points, and that could
+still be luck (the 95% range is -0.3 to +2.0).
 
 On the turn I lost, I ran it with 12 different random seeds. Every time it put Blade and Dracula in
 the middle and Black Cat on the left, which beats what my opponent really did. An earlier version
-got 11 of 12. The play I made came between 25th and 33rd out of 77. This is one match, and I used it
+got 11 of 12. The play I made came between 23rd and 35th out of 77. This is one match, and I used it
 while building the solver, so it doesn't prove much on its own.
 
 ## What's missing
 
-The engine has rules for 81 of the 582 released cards, for either player. In simulated games, those
-are 37% of the cards opponents play on turn 6, and another 3% have no ability. The rest count at
-printed Power. The website warns you when a card you entered needs rules it doesn't have yet. The simulated games
-have the same gap, so expect real results to be worse.
+There are 582 released cards. This is how they split up, and how much of what opponents play on
+turn 6 of a simulated game each group makes up:
+
+| Cards | Count | Turn 6 plays |
+|---|---|---|
+| The engine has rules for them | 246 | 66.5% |
+| Their text can't change the last turn, like drawing cards | 54 | 11.7% |
+| They need a turn on the board first, to Activate or move | 35 | 2.8% |
+| No ability | 7 | 2.6% |
+| Not done yet, so only their Power counts | 240 | 16.3% |
+
+Many of the last group add random cards, or need something the solver can't see, like the order of a
+deck. The website warns you when a card you entered is in that group. The simulated games have the
+same gap, so expect real results to be worse.
+
+The solver only looks at playing cards. It won't move a card or use an Activate that's already on
+your board, and the website tells you when you have one.
 
 It only works on turn 6 or later. It doesn't say when to Snap or retreat.
 
@@ -141,6 +157,11 @@ I also had to guess a few rules that the card text doesn't explain:
 - When Odin repeats a card, Wong repeats that too.
 - Mister Fantastic and Klaw add their Power before Iron Man doubles it.
 - "The next card you play here" counts separately for each player.
+- A card added at random to a hand is a 3-Cost with 3 Power.
+- Gladiator always destroys the card he pulls out, and that card's own text doesn't happen.
+- Odin and Misery can't repeat a card that is already in the middle of its own On Reveal.
+- Wilson Fisk and Tarantula need your best card to be stronger than theirs. A tie doesn't count.
+- Starbrand and Omega Red add their Power after Iron Man doubles.
 
 If you know one of these is wrong, please open an issue.
 

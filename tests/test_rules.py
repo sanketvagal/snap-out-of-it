@@ -3,7 +3,7 @@ import unittest
 from itertools import product
 
 from coach.cards import CARDS, DECK
-from coach.engine import (LEFT, ME, MIDDLE, OPP, RIGHT, Game, Reply, Turn, Unit, capacity, cost, held,
+from coach.engine import (LEFT, ME, MIDDLE, OPP, RIGHT, Chance, Game, Reply, Turn, Unit, capacity, cost, held,
                           leader, outcomes, play_out, resolve)
 from coach.locations import ACTIVE, DONE, UNSUPPORTED
 from coach.solver import legal_plays, rank
@@ -191,6 +191,104 @@ class Locations(unittest.TestCase):
                 self.assertEqual(spots(place, card, **more), {MIDDLE, RIGHT})
         self.assertEqual(spots("Eternals' Ark", "Blade"), {LEFT})
         self.assertEqual(spots("The Vault", "Blade", number=7), {LEFT, MIDDLE, RIGHT})
+
+
+D, HULK = CARDS["Deathlok"][1], CARDS["Hulk"][1]
+
+
+class MoreCards(unittest.TestCase):
+    """One test for each way a card can hook into the turn."""
+
+    def totals(self, name, mine=((), (), ()), theirs=((), (), ()), loc=LEFT, hand=(), reply=NOTHING, **more):
+        found = results(turn([name, *hand], mine, theirs, **more), [(name, loc)], reply)
+        return {tuple((int(m), int(o)) for m, o in r) for r in found}
+
+    def test_wolverine_comes_back_stronger(self):
+        found = self.totals("Deathlok", mine=((("Wolverine", 3),), (), ()))
+        self.assertEqual(found, {((D + 5, 0), (0, 0), (0, 0)), ((D, 0), (5, 0), (0, 0)), ((D, 0), (0, 0), (5, 0))})
+
+    def test_destroyed_cards(self):
+        self.assertEqual(self.totals("Deathlok", mine=((("Bucky Barnes", 2),), (), ())), {((D + 8, 0), (0, 0), (0, 0))})
+        self.assertEqual(self.totals("Deathlok", mine=((("Nimrod", 6),), (), ())), {((D, 0), (6, 0), (6, 0))})
+        self.assertEqual(self.totals("Deathlok", mine=((("Nova", 1),), (("A", 2),), ())), {((D + 1, 0), (3, 0), (0, 0))})
+        found = self.totals("Deathlok", mine=((("Marrow", 3),), (), ()), theirs=((("A", 9),), (("B", 9),), ()))
+        self.assertEqual({sum(o for _, o in r) for r in found}, {11})
+
+    def test_deadpool_returns_with_double_power(self):
+        game = resolve(turn(["Deathlok"], mine=((("Deadpool", 4),), (), ())), [("Deathlok", LEFT)], NOTHING, Chance())
+        self.assertEqual(game.hands[ME], [("Deadpool", 1, 8)])
+
+    def test_moving_cards(self):
+        for name, power in {"Vulture": 7, "Human Torch": 6, "Kraven": 3}.items():
+            found = self.totals("Heimdall", mine=((), ((name, 3),), ()), loc=RIGHT)
+            self.assertEqual({r[LEFT][0] for r in found}, {power}, name)
+        found = self.totals("Heimdall", mine=((("Kraven", 3),), (("A", 1), ("Multiple Man", 4)), ()), loc=RIGHT)
+        self.assertEqual({(r[LEFT][0], r[MIDDLE][0]) for r in found}, {(3 + 4 + 1 + 4, 4)})
+
+    def test_playing_a_card(self):
+        self.assertEqual(self.totals("Hulk", mine=((("Angela", 3), ("Bishop", 2)), (), ())), {((HULK + 4 + 3, 0), (0, 0), (0, 0))})
+        full = ((("Elsa Bloodstone", 5), ("A", 0), ("B", 0)), (), ())
+        self.assertEqual(self.totals("Hulk", mine=full), {((HULK + 2 + 5, 0), (0, 0), (0, 0))})
+        self.assertEqual(self.totals("Hazmat", mine=((), (("Werewolf By Night", 3),), ())),
+                         {((CARDS["Hazmat"][1] + 4, 0), (0, 0), (0, 0))})
+        self.assertEqual(self.totals("Hulk", mine=((("Silk", 5),), (), ())),
+                         {((HULK, 0), (5, 0), (0, 0)), ((HULK, 0), (0, 0), (5, 0))})
+
+    def test_forge_shuri_and_stick_wait_for_the_next_card(self):
+        for name, power in {"Forge": HULK + 2, "Stick": HULK + CARDS["Stick"][1], "Shuri": HULK * 2}.items():
+            card = [(name, CARDS[name][1])]
+            found = results(turn(["Hulk"], mine=(card, (), ()), last=name), [("Hulk", LEFT)])
+            self.assertEqual({r[LEFT][0] for r in found}, {power + CARDS[name][1]}, name)
+            found = results(turn(["Hulk"], mine=(card, (), ())), [("Hulk", LEFT)])     # not the last card
+            self.assertEqual({r[LEFT][0] for r in found}, {HULK + CARDS[name][1]}, name)
+
+    def test_unspent_energy(self):
+        self.assertEqual(self.totals("Wasp", mine=((("Sunspot", 0),), (), ()), energy=4), {((5, 0), (0, 0), (0, 0))})
+        red = resolve(turn(mine=((("Red Hulk", 10),), (), ())), (), Reply("nothing", unspent=1), Chance())
+        self.assertEqual(red.totals()[LEFT][ME], 13)
+
+    def test_ongoing_cards(self):
+        def shown(*names, **more):
+            return mine(turn(mine=([(n, 5) for n in names], (("A", 9),), ()), **more))
+        self.assertEqual(shown("Cerebro"), {(5, 12, 0)})
+        self.assertEqual(shown("Typhoid Mary", "A", "B"), {(11, 9, 0)})
+        self.assertEqual(shown("Omega Red"), {(5, 12, 3)})
+        self.assertEqual(shown("Gorr the God Butcher", "Hazmat", "Medusa"), {(19, 9, 0)})
+        self.assertEqual(shown("Darkhawk"), {(11, 9, 0)})
+
+    def test_starbrand_helps_the_other_side(self):
+        self.assertEqual(results(turn(mine=((("Starbrand", 10),), (), ())))[0], [(10, 0), (0, 3), (0, 3)])
+
+    def test_professor_x_lets_nothing_in(self):
+        t = turn(["Hulk"], mine=((), (("Professor X", 2),), ()))
+        self.assertEqual({p[0][1] for p in legal_plays(t) if p}, {LEFT, RIGHT})
+        self.assertEqual(self.totals("Squirrel Girl", mine=((), (("Professor X", 2),), ())), {((2, 0), (2, 0), (1, 0))})
+
+    def test_captain_marvel_wins_if_she_can(self):
+        t = turn(mine=((("Captain Marvel", 6), ("A", 9)), (), ()), theirs=((("B", 1),), (("C", 2),), (("D", 9),)))
+        self.assertEqual(results(t), [[(9, 1), (6, 2), (0, 9)]])
+
+    def test_costs(self):
+        def price(name, *board, **more):
+            return cost(turn([name], mine=(board, (), ()), **more), name)
+        self.assertEqual(price("Sasquatch", last_turn=(0, 1)), 4)
+        self.assertEqual(price("Mockingbird", ("Rock", 0), ("Hulk", 9)), 5)
+        self.assertEqual(price("Stature", opp_discards=1), 1)
+        self.assertEqual(price("Wilson Fisk", ("A", 1)), 3)
+        self.assertEqual(cost(turn(["Hulk"], places=("Elysium",) * 3, theirs=((("Mobius M. Mobius", 2),), (), ())), "Hulk"), 6)
+
+    def test_electro_allows_one_card(self):
+        plays = list(legal_plays(turn(["Hulk", "Wasp"], mine=((("Electro", 5),), (), ()))))
+        self.assertEqual(max(map(len, plays)), 1)
+
+    def test_odin_and_misery_do_not_repeat_forever(self):
+        self.totals("Odin", mine=((("Misery", 8), ("Hazmat", 2)), (), ()))
+
+    def test_too_many_outcomes_become_a_sample(self):
+        t = turn(["Corvus Glaive", "Hela", "Death", "Blade", "Hulk", "Wasp", "Dracula"], discarded=["Odin", "Venom"])
+        found = outcomes(lambda c: play_out(t, [("Corvus Glaive", LEFT), ("Hela", LEFT)], NOTHING, c), 40)
+        self.assertEqual(len(found), 40)
+        self.assertAlmostEqual(sum(p for p, _ in found), 1)
 
 
 class RandomBoards(unittest.TestCase):

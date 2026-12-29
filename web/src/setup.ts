@@ -1,7 +1,7 @@
 /** The board a player types in, and how it becomes a turn for the solver. */
 import { Game, NOTHING } from './engine/game.ts'
 import { Chance } from './engine/luck.ts'
-import { CARDS, costOf, KIND, KNOWN, NO_ABILITY } from './engine/rules.ts'
+import { BY_CHOICE, CARDS, costOf, KIND, KNOWN, NO_ABILITY } from './engine/rules.ts'
 import type { Held, Side, Turn } from './engine/types.ts'
 import { HAND_LIMIT, ME, OPP } from './engine/types.ts'
 
@@ -59,6 +59,7 @@ export const printed = (name: string) => CARDS[name]?.[1] ?? TOKENS[name] ?? 0
 /** Cards that no deck contains, with their usual Power. */
 export const TOKENS: Record<string, number> = {
   Squirrel: 1, Rock: 0, Drone: 2, DoomBot: 5, Tiger: 10, Broodling: 2, Demon: 6, 'Sinister Clone': 2, Symbiote: 0,
+  'Winter Soldier': 8, Void: -9, "Cap's Shield": 0,
 }
 
 export const energyOf = (s: Setup) => s.energy ?? s.number
@@ -77,7 +78,7 @@ export const theirHandOf = (s: Setup) =>
 export function toTurn(s: Setup): Turn {
   const turn: Turn = {
     board: s.board.map((side) => side.map((loc) => loc.map((c) => ({
-      name: c.name, power: printed(c.name), cost: CARDS[c.name]?.[0] ?? 1, text: c.text ?? c.name, base: printed(c.name),
+      name: c.name, power: printed(c.name), cost: CARDS[c.name]?.[0] ?? 1, text: c.text ?? c.name, base: printed(c.name), created: c.created,
     })))),
     hand: s.hand.map((c) => c.name),
     energy: energyOf(s),
@@ -91,6 +92,7 @@ export function toTurn(s: Setup): Turn {
     last: s.last[ME],
     oppLast: s.last[OPP],
     lastTurn: s.lastTurn,
+    oppPlayed: 1,
     used: s.used,
     handCost: {},
     handPower: {},
@@ -107,13 +109,19 @@ export function toTurn(s: Setup): Turn {
     const top = Math.max(...wanted.flatMap((side) => side[l].map((p) => p ?? -Infinity)))
     for (const side of wanted) side[l] = side[l].map((p) => (p !== top ? p : place === 'Throne Room' ? p / 2 : p - 3))
   })
-  const game = current(s, plain)
-  wanted.forEach((side, k) => side.forEach((loc, l) => {
-    const powers = game.powers(l)[k]
-    loc.forEach((want, j) => {
-      if (want !== null) turn.board[k][l][j].power += want - powers[j]
-    })
-  }))
+  // A few bonuses depend on the card's own Power, such as Cerebro's, so this can take a few rounds.
+  for (let round = 0, wrong = true; wrong && round < 12; round++) {
+    const game = current(s, plain)
+    wrong = false
+    wanted.forEach((side, k) => side.forEach((loc, l) => {
+      const powers = game.powers(l)[k]
+      loc.forEach((want, j) => {
+        if (want === null || want === powers[j]) return
+        turn.board[k][l][j].power += want - powers[j]
+        wrong = true
+      })
+    }))
+  }
   return turn
 }
 
@@ -125,10 +133,15 @@ export function current(s: Setup, turn: Turn): Game {
   return new Game(turn, new Chance(), { ...NOTHING, hand: theirHand(s) })
 }
 
+export const onlyReveals = (name: string) => KIND[name]?.join() === 'reveal'
+
+/** My cards on the board that I could move or Activate myself. The solver only looks at playing cards. */
+export const byChoice = (s: Setup) => [...new Set(s.board[ME].flat().map((c) => c.text ?? c.name).filter((name) => BY_CHOICE.has(name)))]
+
 /** Cards whose text matters now but that the engine has no rules for. */
 export function unknownCards(s: Setup): string[] {
   const missing = (name: string) => name in CARDS && !KNOWN.has(name)
-  const onBoard = s.board.flat(2).filter((c) => c.text !== '' && KIND[c.name] !== 'reveal').map((c) => c.name)
+  const onBoard = s.board.flat(2).filter((c) => c.text !== '' && !onlyReveals(c.name)).map((c) => c.name)
   return [...new Set([...s.hand.map((c) => c.name), ...onBoard].filter(missing))]
 }
 

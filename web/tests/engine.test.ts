@@ -13,7 +13,7 @@ const cases = load(process.env.CASES ?? './cases.json')
 
 test('plays random turns exactly like the Python engine', () => {
   for (const [i, c] of cases.turns.entries()) {
-    const mine = ends(c.turn, c.plays, c.reply)
+    const mine = ends(c.turn, c.plays, c.reply, 40)
     assert.equal(mine.length, c.ends.length, `case ${i}: number of outcomes`)
     mine.forEach(([p, totals], k) => {
       assert.ok(Math.abs(p - c.ends[k][0]) < 1e-9, `case ${i}: probability`)

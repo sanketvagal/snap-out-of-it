@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
-import { ACTIVE, CARDS, DONE, KIND, KNOWN, UNSUPPORTED } from '../engine/rules.ts'
-import { printed, TOKENS } from '../setup.ts'
+import { ACTIVE, CARDS, DONE, KNOWN, UNSUPPORTED } from '../engine/rules.ts'
+import { onlyReveals, printed, TOKENS } from '../setup.ts'
 import { Dialog } from './Dialog.tsx'
 
 export interface Choice {
@@ -19,7 +19,7 @@ const names = Object.keys(CARDS)
 /** For hands, any missing text matters. On the board, On Reveal cards are already done. */
 export const HAND_CHOICES: Choice[] = names.map((n) => ({ ...card(n), note: KNOWN.has(n) ? undefined : 'Power only' }))
 export const BOARD_CHOICES: Choice[] = [
-  ...names.map((n) => ({ ...card(n), note: KNOWN.has(n) || KIND[n] === 'reveal' ? undefined : 'Power only' })),
+  ...names.map((n) => ({ ...card(n), note: KNOWN.has(n) || onlyReveals(n) ? undefined : 'Power only' })),
   ...Object.keys(TOKENS).map((n) => ({ ...card(n), detail: `Token, ${TOKENS[n]} Power` })),
 ]
 export const DECK_CHOICES: Choice[] = names.map(card)

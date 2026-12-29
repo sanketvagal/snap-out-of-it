@@ -1,4 +1,4 @@
-import { KIND, KNOWN, ONGOING } from '../engine/rules.ts'
+import { KNOWN, ONGOING } from '../engine/rules.ts'
 import type { BoardCard } from '../setup.ts'
 import { Dialog } from './Dialog.tsx'
 import { Check, NumberField } from './Fields.tsx'
@@ -31,7 +31,7 @@ export function CardEditor({ card, power, theirs, last, set, setLast, remove, cl
           </select>
         </label>
       )}
-      {!copies && KIND[card.name] === 'ongoing' && (
+      {!copies && ONGOING.has(card.name) && (
         <Check checked={card.text === ''} set={(gone) => set({ ...card, text: gone ? '' : undefined })}>Its text was removed</Check>
       )}
       <Check checked={last} set={setLast}>{theirs ? 'The last card they played' : 'The last card I played'}</Check>

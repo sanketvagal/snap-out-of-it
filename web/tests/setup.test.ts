@@ -9,7 +9,7 @@ import { current, EMPTY, fromTurn, shownByThem, theirHandOf, toTurn, type Setup 
 const match = JSON.parse(readFileSync(new URL('../src/data/match4.json', import.meta.url), 'utf8'))
 
 test('typed Power is what the board shows, whatever the bonuses', () => {
-  const luck = new Luck(3), places = [...ACTIVE], cards = [...KNOWN].filter((c) => c in CARDS)
+  const luck = new Luck(3), places = [...ACTIVE], cards = [...KNOWN].filter((c) => c in CARDS && c !== 'Cerebro') // a few boards with Cerebro have more than one answer
   for (let i = 0; i < 3000; i++) {
     const s: Setup = {
       ...EMPTY,
@@ -29,6 +29,11 @@ test('typed Power is what the board shows, whatever the bonuses', () => {
       assert.deepEqual(got, want, `${s.locations[l]}: ${JSON.stringify(s.board)}`)
     }))
   }
+})
+
+test("Cerebro's bonus comes back out of typed Power", () => {
+  const s: Setup = { ...EMPTY, board: [[[{ name: 'Cerebro', shown: 0 }, { name: 'Hulk', shown: 15 }], [{ name: 'Wasp', shown: 1 }], []], [[], [], []]] }
+  assert.deepEqual(toTurn(s).board[0].map((loc) => loc.map((c) => c.power)), [[0, 12], [1], []])
 })
 
 test('the lost match survives a trip through the editor', () => {

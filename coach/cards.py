@@ -9,9 +9,12 @@ from pathlib import Path
 
 _DATA = json.loads(Path(__file__).with_name("cards.json").read_text(encoding="utf8"))
 CARDS = {name: (cost, power) for name, (cost, power, _) in _DATA.items()}
-KIND = {name: kind for name, (*_, kind) in _DATA.items()}      # "reveal", "ongoing", "other" or "none"
-ONGOING = {name for name, kind in KIND.items() if kind == "ongoing"}
-NO_ABILITY = {name for name, kind in KIND.items() if kind == "none"} | {"Squirrel", "Rock", "Tiger", "Drone"}
+KIND = {name: kind.split() for name, (*_, kind) in _DATA.items()}
+"""What kinds of text a card has: "reveal", "ongoing", "activate", "end" (of turn), "other" or "none"."""
+ONGOING = {name for name, kinds in KIND.items() if "ongoing" in kinds}
+HAS_REVEAL = {name for name, kinds in KIND.items() if "reveal" in kinds}
+NO_ABILITY = {name for name, kinds in KIND.items() if "none" in kinds} | {
+    "Squirrel", "Rock", "Tiger", "Drone", "Winter Soldier", "Void"}
 # My "Hela Big Mistake" deck, also read in-game on 2026-12-28.
 DECK = ["Blade", "Black Cat", "Sword Master", "Cosmo", "Gambit", "Lady Sif", "Dracula", "Ghost Rider",
         "Red Skull", "Hela", "The Infinaut", "Death"]

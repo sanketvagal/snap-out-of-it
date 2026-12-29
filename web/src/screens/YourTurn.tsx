@@ -15,7 +15,7 @@ import { HAND_LIMIT, ME, OPP, SLOTS } from '../engine/types.ts'
 import { lostMatch } from '../match.ts'
 import {
   current, editLane, EMPTY, energyOf, fromTurn, isToken, load, questions, save, setAt, shownByThem, theirEnergyOf, theirHandOf,
-  toTurn, unknownCards, type Setup,
+  byChoice, toTurn, unknownCards, type Setup,
 } from '../setup.ts'
 import { answer, solve, type Solution } from '../solver/pool.ts'
 import { describe, threatsTo } from '../view.ts'
@@ -47,7 +47,7 @@ export function YourTurn() {
   const game = useMemo(() => current(setup, turn), [setup, turn])
   const shown = useMemo(() => shownByThem(setup), [setup])
   const threats = useMemo(() => (found ? threatsTo(turn, plays, found.beliefs) : []), [turn, plays, found])
-  const ask = questions(setup), unknown = unknownCards(setup)
+  const ask = questions(setup), unknown = unknownCards(setup), choices = byChoice(setup)
 
   /** Any change makes the old answer wrong, so it goes away. */
   function change(update: (s: Setup) => Setup) {
@@ -184,6 +184,7 @@ export function YourTurn() {
         ) : (
           <section class="ask">
             {unknown.length > 0 && <p class="warn">I don't have rules for {unknown.join(', ')} yet, so the solver only counts the Power.</p>}
+            {choices.length > 0 && <p class="warn">You might be able to move or Activate {choices.join(', ')}. The solver only looks at playing cards.</p>}
             <button class="main" onClick={findBest} disabled={work !== null || !setup.hand.length}>{work ?? 'Find my best play'}</button>
             {!setup.hand.length && <p>Add the cards in your hand first.</p>}
           </section>

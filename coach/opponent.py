@@ -3,13 +3,17 @@ from collections import Counter
 from itertools import combinations, product
 
 from .effects import ON_REVEAL
-from .engine import OPP, Chance, Reply, capacity, leader, play_out, price, spots
+from .engine import ME, OPP, Chance, Reply, capacity, leader, most_cards, play_out, price, spots
 from .luck import Luck
+from .triggers import TABLES
 
 RANDOM_SPOT = 0.25      # how often they don't find their best play (my guess)
 TRIES = 30              # plays they think about
 USES_HAND = {"M.O.D.O.K.", "Blade", "Lady Sif", "Sword Master", "Colleen Wing", "Corvus Glaive", "Gambit",
-             "Anti-Polar Magneto", "Devil Dinosaur", "Strong Guy", "Dracula"}   # cards that care what they still hold
+             "Anti-Polar Magneto", "Devil Dinosaur", "Strong Guy", "Dracula", "Moon Girl", "Mother Askani",
+             "Red Wolf Fractured Frontier", "Moon Knight", "Zombie Power Man"}   # cards that care what they still hold
+READS_THEIR_HAND = {"Ronan the Accuser", "Mirage", "White Queen", "Black Bolt", "Moon Knight"}
+USES_LUCK = set(ON_REVEAL).union(*TABLES)
 
 
 def respond(turn, hand, energy, rng):
@@ -22,7 +26,7 @@ def respond(turn, hand, energy, rng):
     where = [spots(turn, OPP, card) for card in hand]
     prices = [price(turn, OPP, card, turn.destroyed) for card in hand]
     options = {}
-    for size in range(len(hand) + 1):
+    for size in range(min(len(hand), most_cards(turn, OPP)) + 1):
         for group in combinations(range(len(hand)), size):
             spent = sum(prices[i] for i in group)
             if spent <= energy:
@@ -37,10 +41,12 @@ def respond(turn, hand, energy, rng):
         plays = sorted(zip(group, locs), key=lambda p: hand[p[0]][1])   # cheap cards first
         names = [hand[i][0] for i, _ in plays]
         texts = set(names) | {u.text for loc in turn.board[OPP] for u in loc}
-        left = tuple(sorted(c for i, c in enumerate(hand) if i not in group)) if texts & USES_HAND or any(c[0] == "Black Cat" for c in hand) else ()
+        mine = {u.text for loc in turn.board[ME] for u in loc} | set(turn.hand)
+        matters = texts & USES_HAND or mine & READS_THEIR_HAND or any(c[0] in ("Black Cat", "Makkari") for c in hand)
+        left = tuple(sorted(c for i, c in enumerate(hand) if i not in group)) if matters else ()
         return Reply(" + ".join(names) or "nothing",
                      tuple((hand[i][0], hand[i][2], l, hand[i][1]) for i, l in plays), 0, left,
-                     rng.seed() if texts & ON_REVEAL.keys() else 0)
+                     rng.seed() if texts & USES_LUCK else 0, energy - sum(prices[i] for i in group))
 
     if rng.random() < RANDOM_SPOT:
         return reply(rng.choice(options[most]))

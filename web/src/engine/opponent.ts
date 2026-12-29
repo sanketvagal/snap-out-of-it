@@ -2,16 +2,19 @@
 import { ON_REVEAL } from './effects.ts'
 import { leader, NOTHING, openSpots, resolve } from './game.ts'
 import { Chance, combinations, Luck } from './luck.ts'
-import { capacity, price } from './rules.ts'
+import { capacity, mostCards, price } from './rules.ts'
+import { TRIGGERED } from './triggers.ts'
 import type { Belief, Held, Reply, Turn } from './types.ts'
-import { OPP } from './types.ts'
+import { ME, OPP } from './types.ts'
 
 const RANDOM_SPOT = 0.25 // how often they don't find their best play
 const TRIES = 30 // plays they think about
 const USES_HAND = new Set([
   'M.O.D.O.K.', 'Blade', 'Lady Sif', 'Sword Master', 'Colleen Wing', 'Corvus Glaive', 'Gambit',
-  'Anti-Polar Magneto', 'Devil Dinosaur', 'Strong Guy', 'Dracula',
-])
+  'Anti-Polar Magneto', 'Devil Dinosaur', 'Strong Guy', 'Dracula', 'Moon Girl', 'Mother Askani',
+  'Red Wolf Fractured Frontier', 'Moon Knight', 'Zombie Power Man',
+]) // cards that care what they still hold
+const READS_THEIR_HAND = new Set(['Ronan the Accuser', 'Mirage', 'White Queen', 'Black Bolt', 'Moon Knight'])
 
 type Option = [group: number[], locs: number[]]
 
@@ -23,7 +26,7 @@ export function respond(turn: Turn, hand: Held[], energy: number, luck: Luck): R
   const where = hand.map((card) => openSpots(turn, OPP, card))
   const prices = hand.map((card) => price(turn, OPP, card, turn.destroyed))
   const options = new Map<number, Option[]>()
-  for (let size = 0; size <= hand.length; size++)
+  for (let size = 0; size <= Math.min(hand.length, mostCards(turn, OPP)); size++)
     for (const group of combinations([...hand.keys()], size)) {
       const spent = group.reduce((total, i) => total + prices[i], 0)
       if (spent > energy) continue
@@ -39,19 +42,21 @@ export function respond(turn: Turn, hand: Held[], energy: number, luck: Luck): R
     }
   const most = Math.max(...options.keys())
   const choices = [...options.get(most)!, ...(options.get(most - 1) ?? [])]
-  const board = turn.board[OPP].flat().map((u) => u.text ?? u.name)
+  const [mine, board] = [ME, OPP].map((side) => turn.board[side].flat().map((u) => u.text ?? u.name))
+  const read = [...mine, ...turn.hand].some((t) => READS_THEIR_HAND.has(t))
 
   const reply = ([group, locs]: Option): Reply => {
     const plays = group.map((i, k): [Held, number] => [hand[i], locs[k]]).sort((a, b) => a[0][1] - b[0][1]) // cheap cards first
     const names = plays.map(([card]) => card[0])
     const texts = [...names, ...board]
-    const matters = texts.some((t) => USES_HAND.has(t)) || hand.some((c) => c[0] === 'Black Cat')
+    const matters = read || texts.some((t) => USES_HAND.has(t)) || hand.some((c) => c[0] === 'Black Cat' || c[0] === 'Makkari')
     return {
       name: names.join(' + ') || 'nothing',
       cards: plays.map(([[name, cost, power], l]) => [name, power, l, cost]),
       discards: 0,
       hand: matters ? hand.filter((_, i) => !group.includes(i)).sort(order) : [],
-      seed: texts.some((t) => ON_REVEAL[t]) ? luck.seed() : 0,
+      seed: texts.some((t) => ON_REVEAL[t] || TRIGGERED.has(t)) ? luck.seed() : 0,
+      unspent: energy - group.reduce((total, i) => total + prices[i], 0),
     }
   }
   if (luck.random() < RANDOM_SPOT) return reply(luck.choice(options.get(most)!))

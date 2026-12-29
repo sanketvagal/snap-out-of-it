@@ -12,6 +12,7 @@ export interface CardSpec {
   cost?: number | null
   text?: string | null
   base?: number | null
+  created?: boolean // not from anyone's deck
 }
 
 export interface Turn {
@@ -28,6 +29,7 @@ export interface Turn {
   last: string | null // the last card I played
   oppLast: string | null
   lastTurn: number[]
+  oppPlayed: number // how many cards they played last turn
   used: [side: number, loc: number][]
   handCost: Record<string, number>
   handPower: Record<string, number>
@@ -40,6 +42,7 @@ export interface Reply {
   discards: number
   hand: Held[]
   seed: number
+  unspent: number // Energy they had left
 }
 
 export type Belief = [chance: number, reply: Reply]

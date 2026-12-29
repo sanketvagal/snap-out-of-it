@@ -30,7 +30,10 @@ class Dice:
 
 
 def game_until_turn_6(their_deck, rng):
-    """Both players spend as much Energy as they can, in random spots."""
+    """Both players spend as much Energy as they can, in random spots.
+
+    Cards nobody can predict are dropped from my hand.
+    """
     mine, theirs = rng.sample(sorted(DECK), 12), rng.sample(their_deck, 12)
     hand, their_hand, shown = mine[:3], theirs[:3], []
     turn = Turn([[[], [], []], [[], [], []]], hand, 0)
@@ -54,9 +57,10 @@ def game_until_turn_6(their_deck, rng):
         reply = Reply("", tuple(cards), 0, tuple(their_hand), rng.randrange(10 ** 6))
         game = resolve(turn, play, reply, Dice(rng), last=False)
         their_hand = game.hands[OPP]
-        turn = Turn(game.board, [c[0] for c in game.hands[ME]], 0, discarded=[c[0] for c in game.piles[ME]], destroyed=game.destroyed,
+        turn = Turn(game.board, [c[0] for c in game.hands[ME] if c[0] in CARDS], 0,
+                    discarded=[c[0] for c in game.piles[ME] if c[0] in CARDS], destroyed=game.destroyed,
                     destroyed_power=game.destroyed_power, discards=game.discards[ME], opp_discards=game.discards[OPP],
-                    opp_discarded=game.piles[OPP], last=play[-1][0] if play else turn.last,
+                    opp_discarded=game.piles[OPP], opp_played=len(cards), last=play[-1][0] if play else turn.last,
                     opp_last=cards[-1][0] if cards else turn.opp_last,
                     last_turn=tuple(l for _, l in play))
 
@@ -66,10 +70,11 @@ def run(job):
     predictor, results = Predictor(before=TEST), []
     for seed in seeds:
         rng = random.Random(seed)
-        turn, their_hand, shown = game_until_turn_6([predictor.card[c] for c in decks[seed % len(decks)]], rng)
+        deck = [predictor.card[c] for c in decks[seed % len(decks)]]
+        turn, their_hand, shown = game_until_turn_6(deck, rng)
         real = respond(turn, their_hand, 6, Luck(seed))
         guesses = []
-        for known in ([], sorted(set(shown) | {name for name, *_ in turn.opp_discarded})):
+        for known in ([], sorted({name for name, *_ in deck} & {*shown, *(c[0] for c in turn.opp_discarded)})):
             hands = predictor.hands(known, len(their_hand), SAMPLES, seed)
             guesses.append(beliefs(turn, hands, 6, seed + 1))
         guesses.append([(1, real)])

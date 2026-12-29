@@ -1,7 +1,9 @@
 """Try every legal final turn and rank them by chance of winning."""
 from itertools import permutations, product
 
-from .engine import ME, capacity, cost, cushion, held, leader, outcomes, play_out, spots
+from .engine import ME, capacity, cost, cushion, held, leader, most_cards, outcomes, play_out, spots
+
+OUTCOMES = 40       # enough random outcomes per reply, because there are hundreds of replies
 
 
 def legal_plays(turn):
@@ -9,7 +11,7 @@ def legal_plays(turn):
     where = {c: spots(turn, ME, held(turn, c)) for c in turn.hand}
     prices = {c: cost(turn, c) for c in turn.hand}
     seen = set()
-    for size in range(len(turn.hand) + 1):
+    for size in range(min(len(turn.hand), most_cards(turn, ME)) + 1):
         for cards in permutations(turn.hand, size):
             if cards in seen or sum(prices[c] for c in cards) > turn.energy:
                 continue
@@ -21,10 +23,10 @@ def legal_plays(turn):
                     yield tuple(zip(cards, locs))
 
 
-def judge(turn, plays, reply):
+def judge(turn, plays, reply, limit=OUTCOMES):
     """(win chance, average cushion) against one reply."""
     chance = lead = 0
-    for p, result in outcomes(lambda c: play_out(turn, plays, reply, c)):
+    for p, result in outcomes(lambda c: play_out(turn, plays, reply, c), limit):
         chance += p * (leader(result, turn.locations) > 0)
         lead += p * cushion(result, turn.locations)
     return chance, lead

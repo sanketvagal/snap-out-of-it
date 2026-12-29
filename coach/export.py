@@ -16,12 +16,13 @@ from pathlib import Path
 
 from . import locations, match4
 from .cards import CARDS, KIND, NO_ABILITY
-from .effects import KNOWN
+from .effects import ACTIVATE, KNOWN, MOVABLE
 from .engine import ME, OPP, Reply, Turn, Unit, capacity, outcomes, play_out
 from .luck import Luck
 from .opponent import respond
 from .solver import legal_plays
 
+LIMIT = 40             # random outcomes to follow per test case
 WEB = Path(__file__).resolve().parent.parent / "web"
 
 
@@ -33,24 +34,26 @@ def write(path, data):
 
 
 def unit(u):
-    return {"name": u.name, "power": u.power, "cost": u.cost, "text": u.text, "base": u.base}
+    return {"name": u.name, "power": u.power, "cost": u.cost, "text": u.text, "base": u.base, "created": u.created}
 
 
 def turn_json(t):
     return {"board": [[[unit(u) for u in loc] for loc in side] for side in t.board], "hand": t.hand,
             "energy": t.energy, "locations": t.locations, "discarded": t.discarded, "destroyed": t.destroyed,
-            "destroyedPower": t.destroyed_power, "discards": t.discards, "oppDiscards": t.opp_discards, "oppDiscarded": t.opp_discarded,
-            "last": t.last, "oppLast": t.opp_last, "lastTurn": t.last_turn, "used": sorted(t.used), "handCost": t.hand_cost,
-            "handPower": t.hand_power, "number": t.number}
+            "destroyedPower": t.destroyed_power, "discards": t.discards, "oppDiscards": t.opp_discards,
+            "oppDiscarded": t.opp_discarded, "last": t.last, "oppLast": t.opp_last, "lastTurn": t.last_turn,
+            "oppPlayed": t.opp_played, "used": sorted(t.used), "handCost": t.hand_cost, "handPower": t.hand_power, "number": t.number}
 
 
 def reply_json(r):
-    return {"name": r.name, "cards": r.cards, "discards": r.discards, "hand": r.hand, "seed": r.seed}
+    return {"name": r.name, "cards": r.cards, "discards": r.discards, "hand": r.hand, "seed": r.seed,
+            "unspent": r.unspent}
 
 
 def rules():
     write("src/data/rules.json", {
-        "cards": {n: [*c, KIND[n]] for n, c in CARDS.items()}, "known": sorted(KNOWN), "tokens": sorted(NO_ABILITY - set(CARDS)),
+        "cards": {n: [*c, " ".join(KIND[n])] for n, c in CARDS.items()}, "known": sorted(KNOWN),
+        "movable": sorted(MOVABLE), "activate": sorted(ACTIVATE), "tokens": sorted(NO_ABILITY - set(CARDS)),
         "active": sorted(locations.ACTIVE), "done": sorted(locations.DONE), "unsupported": locations.UNSUPPORTED})
 
 
@@ -75,7 +78,7 @@ def random_case(rng):
     t = Turn([[[], [], []], [[], [], []]], deck[:rng.randint(0, 4)], rng.randint(3, 7), tuple(trio),
              discarded=deck[4:4 + rng.randint(0, 3)], destroyed=rng.randint(0, 5), destroyed_power=rng.randint(0, 30),
              discards=rng.randint(0, 4), opp_discards=rng.randint(0, 4), opp_discarded=held(rng.randint(0, 3)),
-             last_turn=tuple(rng.sample(range(3), rng.randint(0, 2))),
+             opp_played=rng.randint(0, 3), last_turn=tuple(rng.sample(range(3), rng.randint(0, 2))),
              used=frozenset((s, l) for s in (ME, OPP) for l in range(3) if rng.random() < 0.2),
              hand_power={deck[0]: 2} if rng.random() < 0.2 else {}, number=rng.choice([6, 6, 7]))
     for name in deck[7:7 + rng.randint(0, 5)]:
@@ -89,20 +92,21 @@ def random_case(rng):
             t.board[OPP][loc].append(Unit(name, power, price))
             t.opp_last = name if rng.random() < 0.5 else t.opp_last
     cards = tuple((name, power, rng.randrange(3), price) for name, price, power in held(rng.randint(0, 3)))
-    reply = Reply("check", cards, rng.choice([0, 0, 2]), tuple(held(rng.randint(0, 5))), rng.randrange(2 ** 32))
+    reply = Reply("check", cards, rng.choice([0, 0, 2]), tuple(held(rng.randint(0, 5))), rng.randrange(2 ** 32),
+                  rng.choice([0, 0, 1, 3]))
     return t, rng.choice(list(legal_plays(t))), reply
 
 
 def cards():
     from predictor.decks import read
-    kinds = {"Ongoing:": "ongoing", "On Reveal:": "reveal"}
+    kinds = {"On Reveal:": "reveal", "Ongoing:": "ongoing", "Activate:": "activate", "End of Turn:": "end"}
     lines = []
     for c in sorted(read("cards.csv"), key=lambda c: c["name"]):
         if c["status"] == "released":
             text = re.sub("<[^>]*>", "", c["ability"]).strip()
             # nine cards have no text in the file, so only the tag can say "no ability"
-            kind = next((k for label, k in kinds.items() if label in text),
-                        "none" if "no-ability" in c["tags"] else "other")
+            found = [k for label, k in kinds.items() if label in text]
+            kind = " ".join(found) or ("none" if "no-ability" in c["tags"] and not text else "other")
             lines.append(f'{json.dumps(c["name"], ensure_ascii=False)}: {json.dumps([int(c["cost"]), int(c["power"]), kind])}')
     path = Path(__file__).with_name("cards.json")
     path.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf8")
@@ -113,10 +117,9 @@ def check(cases=300):
     rng, out = random.Random(cases), []
     while len(out) < cases:
         t, plays, reply = random_case(rng)
-        ends = [(p, r) for p, r in outcomes(lambda c: play_out(t, plays, reply, c))]
-        if len(ends) <= 60:                # keeps the file small
-            out.append({"turn": turn_json(t), "plays": plays, "reply": reply_json(reply), "ends": ends,
-                        "legal": sum(1 for _ in legal_plays(t))})
+        ends = outcomes(lambda c: play_out(t, plays, reply, c), LIMIT)
+        out.append({"turn": turn_json(t), "plays": plays, "reply": reply_json(reply), "ends": ends,
+                    "legal": sum(1 for _ in legal_plays(t))})
     replies = []
     for case in range(cases):
         t, _, _ = random_case(rng)

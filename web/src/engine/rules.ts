@@ -1,15 +1,19 @@
 import data from '../data/rules.json' with { type: 'json' }
-import type { Held, Side, Turn } from './types.ts'
+import type { CardSpec, Held, Side, Turn } from './types.ts'
 import { ME, SLOTS } from './types.ts'
 
-export type Kind = 'reveal' | 'ongoing' | 'other' | 'none'
-const cards = Object.entries(data.cards as unknown as Record<string, [cost: number, power: number, kind: Kind]>)
+/** What kinds of text a card has, such as "reveal ongoing". */
+type Kinds = string
+const cards = Object.entries(data.cards as unknown as Record<string, [cost: number, power: number, kinds: Kinds]>)
 
 export const CARDS: Record<string, [cost: number, power: number]> = Object.fromEntries(cards.map(([n, [c, p]]) => [n, [c, p]]))
-export const KIND: Record<string, Kind> = Object.fromEntries(cards.map(([n, [, , kind]]) => [n, kind]))
-export const ONGOING = new Set(cards.filter(([, c]) => c[2] === 'ongoing').map(([n]) => n))
-export const NO_ABILITY = new Set([...cards.filter(([, c]) => c[2] === 'none').map(([n]) => n), ...data.tokens])
+export const KIND: Record<string, string[]> = Object.fromEntries(cards.map(([n, [, , kinds]]) => [n, kinds.split(' ')]))
+const withKind = (kind: string) => Object.keys(KIND).filter((n) => KIND[n].includes(kind))
+export const ONGOING = new Set(withKind('ongoing'))
+export const HAS_REVEAL = new Set(withKind('reveal'))
+export const NO_ABILITY = new Set([...withKind('none'), ...data.tokens])
 export const KNOWN = new Set(data.known) // cards whose text the engine follows
+export const BY_CHOICE = new Set([...data.movable, ...data.activate]) // on the board, their owner can move or Activate these
 export const ACTIVE = new Set(data.active)
 export const DONE = new Set(data.done)
 export const UNSUPPORTED = data.unsupported as Record<string, string>
@@ -37,11 +41,23 @@ export const held = (turn: Turn, name: string): Held => [
 ]
 
 /** What a card in hand costs, after card text and locations. */
-export function price(turn: Turn, side: Side, [name, cost]: Held, destroyed: number): number {
-  let value = name === 'Death' ? cost - destroyed : cost
-  if (turn.board[side].some((loc) => loc.some((u) => (u.text ?? u.name) === 'Sera'))) value = Math.max(value - 1, Math.min(value, 1))
-  return placeCost(turn, value)
+export function price(turn: Turn, side: Side, [name, printed, power]: Held, destroyed: number): number {
+  const mine = turn.board[side].flat(), theirs = turn.board[1 - side].flat()
+  const has = (team: CardSpec[], text: string) => team.some((u) => (u.text ?? u.name) === text)
+  let value = printed
+  if (name === 'Death') value -= destroyed
+  else if (name === 'Sasquatch') value -= side === ME ? turn.lastTurn.length : turn.oppPlayed
+  else if (name === 'Mockingbird') value -= mine.filter((u) => u.created || !(u.name in CARDS)).length
+  else if (name === 'Stature' && (side === ME ? turn.oppDiscards : turn.discards)) value = 1
+  else if (name === 'Wilson Fisk' && mine.length && Math.max(...mine.map((u) => u.power)) > Math.max(-99, ...theirs.map((u) => u.power))) value = 3
+  if (has(mine, 'Sera')) value = Math.max(value - 1, Math.min(value, 1))
+  if (power <= 1 && has(mine, 'Ravonna Renslayer')) value = Math.max(value - 1, Math.min(value, 1))
+  value = placeCost(turn, value)
+  return has(theirs, 'Mobius M. Mobius') ? Math.max(value, printed) : value
 }
+
+/** How many cards this player can play in one turn. */
+export const mostCards = (turn: Turn, side: Side) => (turn.board[side].flat().some((u) => (u.text ?? u.name) === 'Electro') ? 1 : 99)
 
 export const costOf = (turn: Turn, name: string) => price(turn, ME, held(turn, name), turn.destroyed)
 

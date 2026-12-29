@@ -1,7 +1,7 @@
 /** Try every legal final turn and rank them by chance of winning. */
 import { cushion, leader, openSpots, resolve } from './game.ts'
 import { outcomes } from './luck.ts'
-import { capacity, held, price } from './rules.ts'
+import { capacity, held, mostCards, price } from './rules.ts'
 import type { Belief, Play, Reply, Totals, Turn } from './types.ts'
 import { ME } from './types.ts'
 
@@ -20,8 +20,10 @@ export function legalPlays(turn: Turn): Play[][] {
   const costs = turn.hand.map((name) => price(turn, ME, held(turn, name), turn.destroyed))
   const found = new Map<string, Play[]>()
   const taken = turn.hand.map(() => false)
+  const most = mostCards(turn, ME)
   const walk = (plays: Play[], energy: number) => {
     found.set(JSON.stringify(plays), plays)
+    if (plays.length === most) return
     turn.hand.forEach((name, i) => {
       const left = energy - costs[i]
       if (taken[i] || left < 0) return
