@@ -100,7 +100,8 @@ def random_case(rng):
 def cards():
     from predictor.decks import read
     kinds = {"On Reveal:": "reveal", "Ongoing:": "ongoing", "Activate:": "activate", "End of Turn:": "end"}
-    lines = []
+    plain = lambda text: re.sub("[^a-z0-9]", "", text.lower())
+    lines, ids = [], {}
     for c in sorted(read("cards.csv"), key=lambda c: c["name"]):
         if c["status"] == "released":
             text = re.sub("<[^>]*>", "", c["ability"]).strip()
@@ -108,9 +109,12 @@ def cards():
             found = [k for label, k in kinds.items() if label in text]
             kind = " ".join(found) or ("none" if "no-ability" in c["tags"] and not text else "other")
             lines.append(f'{json.dumps(c["name"], ensure_ascii=False)}: {json.dumps([int(c["cost"]), int(c["power"]), kind])}')
+            if plain(c["carddefid"]) != plain(c["name"]):   # deck codes from the game use these
+                ids[c["carddefid"]] = c["name"]
     path = Path(__file__).with_name("cards.json")
     path.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf8")
     print(f"{path.name}: {len(lines)} cards")
+    write("src/data/ids.json", ids)
 
 
 def check(cases=300):

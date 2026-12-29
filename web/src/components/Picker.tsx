@@ -30,11 +30,17 @@ export const LOCATION_CHOICES: Choice[] = [
 
 const simple = (text: string) => text.toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]/g, '')
 
-/** Matches at the start of the name first, then the start of any word, then anywhere. Shorter names win ties. */
-function search(choices: Choice[], query: string): Choice[] {
+/**
+ * The exact name first, then matches at the start of the name, the start of any word, and
+ * anywhere. Ties go to the names in `first`, in that order, then to shorter names.
+ */
+function search(choices: Choice[], query: string, first: string[]): Choice[] {
   const q = simple(query)
-  if (!q) return choices
+  const place = new Map(first.map((name, i) => [name, i]))
+  const at = (c: Choice) => place.get(c.name) ?? first.length
+  if (!q) return [...choices].sort((a, b) => at(a) - at(b))
   const rank = ({ name }: Choice) => {
+    if (simple(name) === q) return -1
     if (simple(name).startsWith(q)) return 0
     if (name.split(/[\s-]+/).some((word) => simple(word).startsWith(q))) return 1
     return simple(name).includes(q) ? 2 : 3
@@ -42,22 +48,23 @@ function search(choices: Choice[], query: string): Choice[] {
   return choices
     .map((c) => ({ c, rank: rank(c), length: simple(c.name).length }))
     .filter((m) => m.rank < 3)
-    .sort((a, b) => a.rank - b.rank || a.length - b.length)
+    .sort((a, b) => a.rank - b.rank || at(a.c) - at(b.c) || a.length - b.length)
     .map((m) => m.c)
 }
 
 interface Props {
   title: string
   choices: Choice[]
+  first?: string[] // names to put ahead of the others
   room: number // closes after this many picks
   pick: (name: string) => void
   close: () => void
 }
 
-export function Picker({ title, choices, room, pick, close }: Props) {
+export function Picker({ title, choices, first = [], room, pick, close }: Props) {
   const [query, setQuery] = useState('')
   const [added, setAdded] = useState<string[]>([])
-  const found = search(choices, query)
+  const found = search(choices, query, first)
   function choose(choice?: Choice) {
     if (!choice || choice.disabled) return
     pick(choice.name)

@@ -10,6 +10,8 @@ interface Props {
   last: boolean
   set: (card: BoardCard) => void
   setLast: (last: boolean) => void
+  moves: { name: string; move: () => void }[] // the other locations with room
+  destroy: () => void
   remove: () => void
   close: () => void
 }
@@ -17,7 +19,7 @@ interface Props {
 const COPIES = ['Mystique', 'Rogue', 'Absorbing Man']
 const texts = [...ONGOING].filter((name) => KNOWN.has(name)).sort()
 
-export function CardEditor({ card, power, theirs, last, set, setLast, remove, close }: Props) {
+export function CardEditor({ card, power, theirs, last, set, setLast, moves, destroy, remove, close }: Props) {
   const copies = COPIES.includes(card.name)
   return (
     <Dialog title={card.name} close={close}>
@@ -38,7 +40,11 @@ export function CardEditor({ card, power, theirs, last, set, setLast, remove, cl
       {theirs && (
         <Check checked={!!card.created} set={(created) => set({ ...card, created })}>It didn't start in their deck</Check>
       )}
-      <button onClick={remove}>Remove from the board</button>
+      <div class="actions">
+        {moves.map(({ name, move }) => <button key={name} onClick={move}>Move {name.toLowerCase()}</button>)}
+        <button onClick={destroy}>It was destroyed</button>
+        <button onClick={remove}>Take it off</button>
+      </div>
     </Dialog>
   )
 }

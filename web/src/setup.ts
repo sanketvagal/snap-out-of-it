@@ -26,6 +26,7 @@ export interface Setup {
   discarded: string[]
   oppDiscarded: string[]
   seen: string[] // other cards they have shown, such as destroyed ones
+  gone: string[] // cards of mine that were destroyed
   last: (string | null)[]
   destroyed: number
   destroyedPower: number
@@ -46,6 +47,7 @@ export const EMPTY: Setup = {
   discarded: [],
   oppDiscarded: [],
   seen: [],
+  gone: [],
   last: [null, null],
   destroyed: 0,
   destroyedPower: 0,

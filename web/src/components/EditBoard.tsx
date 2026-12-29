@@ -9,18 +9,23 @@ interface Props {
   setup: Setup
   game: Game
   preview: Play[] // a play from the solver, drawn on top of the board
+  holding: { side: Side; name: string } | null // the next card to put down
   add: (side: Side, loc: number) => void
   edit: (side: Side, loc: number, index: number) => void
   setLocation: (loc: number) => void
 }
 
-export function EditBoard({ setup, game, preview, add, edit, setLocation }: Props) {
+export function EditBoard({ setup, game, preview, holding, add, edit, setLocation }: Props) {
   const totals = game.totals()
   const lane = (side: Side, loc: number) => {
     const powers = game.powers(loc)[side]
     const placed = side === ME ? preview.filter(([, l]) => l === loc) : []
+    const ready = holding?.side === side
     const plus = setup.board[side][loc].length + placed.length < SLOTS && (
-      <button class="drop" onClick={() => add(side, loc)} aria-label={`Add ${side === ME ? 'your' : 'their'} card, ${SIDE[loc]}`}>Add card</button>
+      <button
+        class={ready ? 'drop ready' : 'drop'} onClick={() => add(side, loc)}
+        aria-label={ready ? `Put ${holding.name} ${SIDE[loc]}` : `Add ${side === ME ? 'your' : 'their'} card, ${SIDE[loc]}`}
+      >{ready ? 'Put here' : 'Add card'}</button>
     )
     return (
       <div class={`cards ${side === ME ? 'mine' : 'theirs'}`}>

@@ -173,6 +173,22 @@ input[type='search'] { width: 100%; }
 .guess .bar { grid-area: auto; }
 .warn { padding-left: 12px; border-left: 3px solid var(--them); }
 
+.tray { display: grid; gap: 10px; justify-items: start; }
+.tray > p { color: var(--soft); }
+.chips { width: 100%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.chips button { display: flex; flex-direction: column; justify-content: center; padding: 5px 8px; min-height: 52px; text-align: left; line-height: 1.15; font-size: 0.875rem; background: var(--panel); border-color: var(--line); overflow-wrap: anywhere; }
+.chips small { font-weight: 400; color: var(--soft); }
+.chips button:disabled { background: none; color: var(--soft); }
+button[aria-pressed='true'] { border-color: var(--go); box-shadow: 0 0 0 1px var(--go); }
+.hand-card .name { text-align: left; padding: 6px 10px; background: var(--panel); border-color: var(--line); }
+.hand-card .name[aria-pressed='true'] { border-color: var(--go); }
+.drop.ready { border: 2px dashed var(--go); color: var(--go); }
+.put { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; background: var(--ink); border-top: 2px solid var(--go); }
+.put strong { flex: 1 1 100%; }
+.put button { flex: 1; padding: 8px 4px; }
+details .names { margin-top: 12px; }
+textarea { width: 100%; font: inherit; line-height: 1.35; color: inherit; background: var(--panel); border: 1px solid var(--soft); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+
 dialog { margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--ink); width: min(460px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgb(5 10 15 / 0.7); }
 .sheet { display: grid; gap: 14px; padding: 20px; max-height: min(640px, calc(100dvh - 24px)); grid-auto-rows: auto; overflow-y: auto; }
@@ -183,10 +199,13 @@ dialog::backdrop { background: rgb(5 10 15 / 0.7); }
 
 @media (max-width: 900px) {
   main { grid-template-columns: minmax(0, 1fr); }
+  main:has(.reach) { padding-bottom: 84px; }
+  .reach { position: fixed; z-index: 1; inset: auto 12px 12px; box-shadow: 0 0 0 12px var(--ink); }
 }
 @media (max-width: 600px) {
   main { padding: 16px 12px 24px; }
   .hand-card .number button { display: none; }
+  .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .board { column-gap: 6px; }
   .card { padding: 4px 6px; font-size: 0.8125rem; }
   .place { padding: 8px 2px; }

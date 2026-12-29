@@ -16,6 +16,14 @@ You can replay the turn I lost, or copy in your own last turn and get a ranked l
 guesses the opponent's hand from the cards they have shown. It all runs in your browser, so your
 board never leaves your computer.
 
+You can also keep it open during a match and add cards as they're played. Paste your deck in once,
+and each card you draw takes one tap. After the opponent's first card, it shows the 12 cards they
+most likely have as buttons. In 600 simulated games those buttons had 43% of the cards the opponent
+played. Adding their cards took about 24 taps and letters a game, down from 42 in the old version.
+
+It's meant for practice and for looking back at matches. The game's terms ban bots and automated
+tools, so nothing here reads the game or plays for you. You enter everything yourself.
+
 ```
 cd web
 npm install
@@ -34,6 +42,7 @@ tries every play on some of the replies first, then checks the best 60 on all of
 - `web/src/engine/` has the rules, the opponent and the deck predictor. It knows nothing about the page.
 - `web/src/solver/` splits the work across threads.
 - `web/src/setup.ts` turns the board you typed into a turn. You enter Power as the game shows it.
+- `web/src/live.ts` reads your deck and follows cards as they are drawn, played, moved and destroyed.
 - `web/src/screens/` and `web/src/components/` are the page.
 
 ## Run the Python version
