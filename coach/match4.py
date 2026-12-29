@@ -7,13 +7,14 @@ TURN = Turn(
          [Unit("Squirrel", 1)],
          [Unit("Hulk", 14), Unit("Ghost Rider", 6), Unit("The Infinaut", 22)]],
         [[Unit("Morbius", 0), Unit("Squirrel", 1)],
-         [Unit("Wong", 2), Unit("Squirrel", 1), Unit("Mystique", 1)],
+         [Unit("Wong", 2), Unit("Squirrel", 1), Unit("Mystique", 1, text="Wong")],
          [Unit("Hulk", 14), Unit("Hulk", 14)]],
     ],
     hand=["Lady Sif", "Hela", "Dracula", "Blade", "Black Cat"],
     energy=6,
     locations=("Monster Metropolis", "Central Park", "Gamma Lab"),
     last_turn=(LEFT,),
+    opp_last="Morbius",
 )
 
 PLAYED = (("Lady Sif", LEFT), ("Black Cat", RIGHT), ("Blade", MIDDLE))

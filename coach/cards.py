@@ -9,5 +9,11 @@ CARDS = {
     "Dracula": (4, 2), "Ghost Rider": (4, 6), "Red Skull": (5, 14),
     "Hela": (6, 6), "The Infinaut": (6, 22), "Death": (8, 12),
 }
-ONGOING = {"Cosmo", "Red Skull", "Wong", "Morbius"}
-NO_ABILITY = {"Squirrel", "Hulk", "Rock"}
+# Opponent cards with an Ongoing text. engine.py knows what most of these do.
+ONGOING = {
+    "Cosmo", "Red Skull", "Wong", "Morbius", "Knull", "Onslaught", "Iron Man", "Blue Marvel", "Ka-Zar",
+    "Captain America", "Patriot", "Devil Dinosaur", "Mister Fantastic", "Klaw", "Punisher", "Namor",
+    "Strong Guy", "Ant Man", "Lizard", "The Living Tribunal", "Armor", "Sera", "Luke Cage", "Quinjet",
+    "Mobius M. Mobius", "Cerebro", "Moonstone", "Gorr the God Butcher", "Superior Iron Man",
+}
+NO_ABILITY = {"Squirrel", "Hulk", "Rock", "Tiger", "Drone"}

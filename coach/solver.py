@@ -33,7 +33,7 @@ def win_chance(turn, plays, reply):
     return judge(turn, plays, reply)[0]
 
 
-def rank(turn, beliefs, quick=12, keep=20):
+def rank(turn, beliefs, quick=30, keep=15):
     """beliefs: [(probability, Reply)]. Returns [(win chance, plays)], best first.
 
     Plays with the same win chance are sorted by cushion. With many beliefs, it tries every

@@ -71,35 +71,37 @@ python3 -m coach --predict
 python3 -m coach.evaluate
 ```
 
-`coach/opponent.py` deals 300 hands the opponent could have and works out what a simple player
-would do with each one: spend the most Energy, usually in the spot that helps most. The solver
-then looks for the play that beats the most of them.
+`coach/opponent.py` deals 1,000 hands the opponent could have and works out what a decent player
+would do with each one. `coach/effects.py` has what their cards do. The solver then looks for the
+play that beats the most of them. It takes about 30 seconds.
 
-I tested this on 900 simulated games against decks from September and October. The solver chose
-turn 6, and the opponent's real hand decided who won.
+I tested this on 700 simulated games against decks from September and October, with no location
+effects. The solver chose turn 6, and the opponent's real hand decided who won.
 
 | What the solver assumed | Won |
 |---|---|
-| The opponent does nothing | 76.6% |
-| They have any recent deck | 86.5% |
-| They have the deck the predictor guessed | 87.1% |
-| It knows their exact play | 89.1% |
+| The opponent does nothing | 70.9% |
+| They have any recent deck | 78.7% |
+| They have the deck the predictor guessed | 79.8% |
+| It knows their exact play | 83.8% |
 
-So planning for a reply helps a lot. Knowing which deck they have added 0.6 points, and with
-900 games that could be luck (the 95% range is -0.3 to +1.5).
+Planning for a reply helps a lot. Knowing which deck they have added 1 point, and that could
+still be luck (the 95% range is -0.1 to +2.2).
 
-It also doesn't fix the turn I lost. With `--predict`, the solver ranks my losing play first and
-gives it 100%. It counts the opponent's cards at their printed Power, so it has no idea what
-Odin or a doubled M.O.D.O.K. can do.
+On the turn I lost, it puts Blade and Dracula in the middle and Black Cat on the left. That beats
+what my opponent really did, and it picked the same play with 12 different random seeds. The play
+I made came around 20th out of 77. This is one match, and I used it while building the solver,
+so it doesn't prove much on its own.
 
 ## What's missing
 
-The biggest gap is the opponent's card text. Until the solver knows more of it, the win chances
-are too high.
+The engine has rules for 80 of the 582 released cards. In simulated games, those are 37% of the
+cards opponents play on turn 6, and another 4% have no text. The rest count at printed Power.
+The simulated games have the same gap, so expect real results to be worse. Even there it was a
+little too sure of itself: it expected to win 82.4% of the games and won 79.8%.
 
-It only knows the 12 cards in my Hela deck, and it only works on turn 6 or later. For the
-opponent's cards, it knows what Cosmo, Red Skull and Morbius do, and a little about M.O.D.O.K.
-Everything else is just a number on the board. It doesn't say when to Snap or retreat.
+You can only use the 12 cards in my Hela deck, and it only works on turn 6 or later. It doesn't
+say when to Snap or retreat.
 
 I also had to guess a few rules that the card text doesn't explain:
 
@@ -108,6 +110,9 @@ I also had to guess a few rules that the card text doesn't explain:
 - Gambit can target a card that can't be destroyed, and then nothing happens.
 - Locations with an end of turn effect go before Black Cat discards herself.
 - Warrior Falls needs at least two cards to do anything.
+- Two cards with Wong's text make an On Reveal happen three times.
+- When Odin repeats a card, Wong repeats that too.
+- Mister Fantastic and Klaw add their Power before Iron Man doubles it.
 - "The next card you play here" counts separately for each player.
 
 If you know one of these is wrong, please open an issue.
