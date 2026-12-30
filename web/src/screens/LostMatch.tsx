@@ -39,7 +39,7 @@ export function LostMatch({ match }: { match: Match }) {
     () => (!ending ? planned(turn, plays) : at === null || at >= ending.steps.length ? ending.board : boardAt(ending.steps, at)),
     [turn, plays, ending, at],
   )
-  const flipped = ending && at !== null ? board.flatMap((spot) => spot.cards.flat()).find((card) => card.mark === 'flip') : undefined
+  const flipped = at === null ? null : ending?.steps[at]?.name
   const canAdd = (name: string, loc: number) => legal([...plays, [name, loc]])
   const hand = turn.hand
     .filter((name) => !plays.some(([p]) => p === name))
@@ -116,7 +116,7 @@ export function LostMatch({ match }: { match: Match }) {
         />
         {ending && at !== null ? (
           <div class="dock playing">
-            <p class="about" aria-live="polite">{flipped ? `${flipped.name} is revealed` : at === 0 ? 'Revealing the cards' : 'The turn ends'}</p>
+            <p class="about" aria-live="polite">{flipped ? `${flipped} is revealed` : at === 0 ? 'Revealing the cards' : 'The turn ends'}</p>
             <button>Skip</button>
           </div>
         ) : ending ? (

@@ -32,6 +32,7 @@ export function useDrag<T>(drop: (item: T, target: string | null) => boolean) {
       if (!going) {
         if (Math.hypot(x, y) < SLOP) return
         going = true
+        ghost.current?.getAnimations().forEach((a) => a.cancel()) // the last card may still be flying back
         const isCard = from.offsetHeight > from.offsetWidth // or a button with a card's name on it
         const around = isCard ? from.getBoundingClientRect() : new DOMRect(down.clientX, down.clientY, 0, 0) // bigger than the card when it is tilted
         const width = isCard ? from.offsetWidth : CARD[0], height = isCard ? from.offsetHeight : CARD[1]
