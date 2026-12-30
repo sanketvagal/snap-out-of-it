@@ -10,9 +10,10 @@ import { useDrag } from '../drag.ts'
 import { CARDS, costOf } from '../engine/rules.ts'
 import type { Play } from '../engine/types.ts'
 import type { Match } from '../match.ts'
+import { fit, putAt } from '../plan.ts'
 import { boardAt, useReveal, winnerOf } from '../reveal.ts'
 import { solve, type Solution } from '../solver/pool.ts'
-import { energyLeft, finish, legality, planned, type Ending, type Shown } from '../view.ts'
+import { energyLeft, finish, planned, type Ending, type Shown } from '../view.ts'
 
 const LOCS = [0, 1, 2]
 
@@ -33,32 +34,26 @@ export function LostMatch({ match }: { match: Match }) {
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
 
-  const legal = useMemo(() => legality(turn), [turn])
   const { at, play, stop } = useReveal(ending?.steps)
   const board = useMemo(
     () => (!ending ? planned(turn, plays) : at === null || at >= ending.steps.length ? ending.board : boardAt(ending.steps, at)),
     [turn, plays, ending, at],
   )
   const flipped = at === null ? null : ending?.steps[at]?.name
-  const canAdd = (name: string, loc: number) => legal([...plays, [name, loc]])
+  const canAdd = (name: string, loc: number) => putAt(turn, plays, name, loc, null) !== null
   const hand = turn.hand
     .filter((name) => !plays.some(([p]) => p === name))
     .map((name) => ({ name, cost: costOf(turn, name), playable: !ending && LOCS.some((l) => canAdd(name, l)) }))
 
   function change(next: Play[]) {
-    setPlays(legal(next) ? next : [])
+    setPlays(next)
     setSelected(null)
     setReading(null)
     setEnding(null)
     stop()
   }
 
-  /** The plays after putting a dragged card at a location, or null if that isn't allowed. */
-  function dropped({ name, order }: Dragged, loc: number): Play[] | null {
-    if (order && plays[order - 1][1] === loc) return null
-    const next: Play[] = order ? plays.map((play, i) => (i === order - 1 ? [name, loc] : play)) : [...plays, [name, loc]]
-    return legal(next) ? next : null
-  }
+  const dropped = ({ name, order }: Dragged, loc: number) => putAt(turn, plays, name, loc, order)
   const drag = useDrag<Dragged>((card, target) => {
     if (target === null) return false
     if (target === 'hand') {
@@ -72,7 +67,7 @@ export function LostMatch({ match }: { match: Match }) {
   const dragged = drag.held?.item ?? null
   const picked = hand.find(({ name }) => name === selected)
   const select = (name: string | null) => { setSelected(name); setReading(null) }
-  const takeBack = (order: number) => change(plays.filter((_, i) => i !== order - 1))
+  const takeBack = (order: number) => change(fit(turn, plays.filter((_, i) => i !== order - 1)))
 
   async function findBest() {
     setError('')

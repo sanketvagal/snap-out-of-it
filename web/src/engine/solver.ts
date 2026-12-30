@@ -41,6 +41,21 @@ export function legalPlays(turn: Turn): Play[][] {
   return [...found.values()]
 }
 
+/** Whether these cards can be played in this order. Quicker than listing every legal play. */
+export function isLegal(turn: Turn, plays: Play[]): boolean {
+  if (plays.length > mostCards(turn, ME) || (plays.length && turn.locations[plays[0][1]] === 'Morag')) return false
+  const hand = [...turn.hand], room = LOCS.map((l) => capacity(turn, l) - turn.board[ME][l].length)
+  let energy = turn.energy
+  return plays.every(([name, loc]) => {
+    const at = hand.indexOf(name)
+    if (at < 0) return false
+    hand.splice(at, 1)
+    const card = held(turn, name)
+    energy -= price(turn, ME, card, turn.destroyed)
+    return energy >= 0 && room[loc]-- > 0 && openSpots(turn, ME, card).includes(loc)
+  })
+}
+
 /** The same cards in the same places, whatever the order. */
 export const placement = (plays: Play[]) => plays.map(([name, loc]) => `${name}@${loc}`).sort().join(',')
 
