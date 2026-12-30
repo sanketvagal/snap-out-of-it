@@ -10,7 +10,8 @@ export interface StepCard {
 }
 export interface Step {
   kind: 'start' | 'reveal' | 'end'
-  card: number | null // the id of the card that was just revealed, even if that destroyed it
+  card: number | null // the id of the card that was just revealed
+  name: string | null // its name, because revealing it can take it off the board
   board: [mine: StepCard[], theirs: StepCard[]][]
   totals: Totals
 }
@@ -28,7 +29,7 @@ export function record(turn: Turn, plays: Play[], reply: Reply, chance: Chance):
       return now.board[which][loc].map((u) => ({ id: idOf(u), name: u.name, power: powers.get(u) ?? null }))
     }
     steps.push({
-      kind, card: unit && idOf(unit), totals: now.totals(),
+      kind, card: unit && idOf(unit), name: unit && unit.name, totals: now.totals(),
       board: [0, 1, 2].map((loc) => [side(ME, loc), side(OPP, loc)]),
     })
   })

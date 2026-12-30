@@ -56,7 +56,8 @@ export function YourTurn() {
   const [reading, setReading] = useState<Shown | null>(null) // a card from the solver's play
   const [open, setOpen] = useState<Open>(null)
   const [predictor, setPredictor] = useState<Predictor | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState('') // from the solver
+  const [deckError, setDeckError] = useState('')
   const [work, setWork] = useState<string | null>(null)
   const [found, setFound] = useState<{ solution: Solution; beliefs: Belief[] } | null>(null)
   const [plays, setPlays] = useState<Play[]>([])
@@ -67,7 +68,7 @@ export function YourTurn() {
   const [drawer, setDrawer] = useState(false)
 
   const getDecks = () => loadPredictor().then((p) => { setPredictor(p); return p })
-  useEffect(() => { getDecks().catch((e: Error) => setError(e.message)) }, [])
+  useEffect(() => { getDecks().catch((e: Error) => setDeckError(e.message)) }, [])
 
   const turn = useMemo(() => toTurn(setup), [setup])
   const game = useMemo(() => current(setup, turn), [setup, turn])
@@ -80,14 +81,19 @@ export function YourTurn() {
   function show(next: (old: { setup: Setup; past: Setup[] }) => { setup: Setup; past: Setup[] }) {
     setState(next)
     setFound(null)
-    setPlays([])
+    setError('')
+    preview([])
+  }
+  /** Shows a play from the solver on the board, or takes it off again. */
+  function preview(next: Play[]) {
+    setPlays(next)
     setHolding(null)
     setReading(null)
   }
   const change = (update: (s: Setup) => Setup) =>
     show(({ setup, past }) => ({ setup: keepUp(setup, update), past: [...past.slice(-UNDO), setup] }))
   const pickMenu = (update: (s: Setup) => Setup) => { change(update); menu.current!.open = false }
-  const undo = () => show(({ setup, past }) => ({ setup: past.at(-1) ?? setup, past: past.slice(0, -1) }))
+  const undo = () => plays.length ? preview([]) : show(({ setup, past }) => ({ setup: past.at(-1) ?? setup, past: past.slice(0, -1) }))
   const set = (part: Partial<Setup>) => change((s) => ({ ...s, ...part }))
 
   const changeHand = (update: (cards: HandCard[]) => HandCard[]) => change((s) => ({ ...s, hand: update(s.hand) }))
@@ -129,6 +135,7 @@ export function YourTurn() {
 
   async function findBest() {
     setError('')
+    preview([])
     const solving = setup
     try {
       setWork('Guessing their hand')
@@ -137,7 +144,7 @@ export function YourTurn() {
       const beliefs = await answer(turn, hands, theirEnergyOf(solving), (p) => setWork(`Working out replies, ${Math.round(p * 100)}%`))
       const solution = await solve(turn, beliefs, (p) => setWork(`Trying plays, ${Math.round(p * 100)}%`))
       setFound({ solution, beliefs })
-      setPlays(solution.ranked[0].plays)
+      preview(solution.ranked[0].plays)
     } catch (e) {
       setError(`The solver stopped: ${(e as Error).message}`)
     }
@@ -156,7 +163,7 @@ export function YourTurn() {
             grab: drag.start({ name, side: OPP, from: 'chip' }),
           })) : []}
         >
-          {error ? <p>{error}</p>
+          {!predictor && deckError ? <p>{deckError}</p>
             : !shown.length ? <p>Add the first card they play with a + on their side, and I'll guess the others.</p>
             : !predictor ? <p>Loading decks…</p>
             : <p>Tap or drag a card when they play it.</p>}
@@ -243,7 +250,10 @@ export function YourTurn() {
               <button onClick={() => change((s) => ({ ...s, hand: s.hand.filter((_, i) => i !== mine.at) }))} aria-label={`Remove ${mine.name} from your hand`}>Remove</button>
             </>}
           >
-            <NumberField label="Cost" value={mine.cost} set={(cost) => changeHand((cards) => setAt(cards, mine.at, { ...cards[mine.at], cost }))} />
+            <NumberField label="Cost" value={mine.cost} set={(cost) => {
+              changeHand((cards) => setAt(cards, mine.at, { ...cards[mine.at], cost }))
+              setHolding(holding) // it can take a few presses, so keep the card open
+            }} />
           </Detail>
         )}
         {reading && !dragged && <Detail name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)} />}
@@ -268,8 +278,9 @@ export function YourTurn() {
             cards={hand} selected={holding?.side === ME ? holding.name : null}
             select={(name) => { setReading(null); setHolding(name ? { side: ME, name } : null) }}
             grab={(name) => drag.start({ name, side: ME, from: 'hand' })} dragged={dragged?.side === ME ? dragged.name : null}
-            message={work ?? (error ? <span role="alert">{error}</span> : holding?.side === OPP
+            message={work ?? (holding?.side === OPP
               ? <>Where did they play {holding.name}? <button onClick={() => setHolding(null)}>Cancel</button></>
+              : error ? <span role="alert">{error}</span>
               : plays.length ? <>{describe(plays)} <button onClick={() => answerRef.current?.scrollIntoView({ behavior: stillness() ? 'auto' : 'smooth' })}>See why</button></> : !hand.length ? 'Add the cards in your hand.' : undefined)}
             add={setup.hand.length < HAND_LIMIT ? () => setOpen({
               kind: 'pick', title: 'Your hand', choices: HAND_CHOICES, first: deck, room: HAND_LIMIT - setup.hand.length,
@@ -277,13 +288,10 @@ export function YourTurn() {
             }) : undefined}
           />
           <TurnBar
-            energy={energyLeft(turn, plays)} undo={past.length ? undo : undefined}
+            energy={energyLeft(turn, plays)} undo={past.length || plays.length ? undo : undefined}
             action={work ? 'Solving' : 'Find best play'} act={!work && setup.hand.length ? findBest : undefined}
           />
         </div>
-
-
-
       </fieldset>
 
       {drag.held && (
@@ -295,7 +303,7 @@ export function YourTurn() {
       <aside>
         {found ? (
           <div class="answer" ref={answerRef}>
-            <Results solution={found.solution} replies={found.beliefs.length} current={plays} show={setPlays} />
+            <Results solution={found.solution} replies={found.beliefs.length} current={plays} show={preview} />
             <section class="guess">
               <h2>What beats it</h2>
               <p>{describe(plays)}</p>

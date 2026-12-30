@@ -38,6 +38,16 @@ test('the lost turn has a step for each card', () => {
   assert.ok(step.board[1][OPP].some((c) => c.id === modok.id && c.power !== null), 'M.O.D.O.K. is face up in the middle')
 })
 
+test('a card that leaves the board when it is revealed still has a name', () => {
+  let left = 0
+  for (const c of load('./cases.json').turns)
+    for (const step of record(c.turn, c.plays, c.reply, new Chance()).steps) {
+      assert.equal(step.name !== null, step.kind === 'reveal')
+      if (step.kind === 'reveal' && !step.board.flat(2).some((card) => card.id === step.card)) left++
+    }
+  assert.ok(left > 0, 'the cases should include some')
+})
+
 test('the reveal marks what changed at each step', () => {
   const m = load('../src/data/match4.json')
   const { steps } = record(m.turn, m.played, m.reply, new Chance())

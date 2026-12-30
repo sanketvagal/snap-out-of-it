@@ -47,7 +47,12 @@ export function useReveal(steps: Step[] | undefined) {
     if (at === null || !steps) return
     const next = setTimeout(() => setAt(at < steps.length ? at + 1 : null), timing(steps.length)[at])
     const skip = () => setAt(null)
-    const key = (e: KeyboardEvent) => { if (!e.repeat && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { e.preventDefault(); skip() } }
+    const key = (e: KeyboardEvent) => {
+      const shortcut = e.metaKey || e.ctrlKey || e.altKey // such as reloading the page
+      if (e.repeat || shortcut || e.key === 'Tab' || e.key === 'Shift') return
+      e.preventDefault()
+      skip()
+    }
     addEventListener('click', skip)
     addEventListener('keydown', key)
     return () => {
