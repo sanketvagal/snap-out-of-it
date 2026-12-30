@@ -218,7 +218,7 @@ button.slot, .held { min-height: 0; padding: 0; border: 0; background: none; }
 .held[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--go), 0 0 18px rgb(255 197 61 / 0.6); }
 @media (prefers-reduced-motion: no-preference) { .held { transition: transform 0.15s; } }
 
-.held, .fresh { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.held, .fresh, .grabs { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .away { opacity: 0.25; }
 .ghost { position: fixed; z-index: 10; pointer-events: none; cursor: grabbing; }
 .ghost .face { --edge: var(--go); scale: 1.12; box-shadow: 0 14px 26px rgb(0 0 0 / 0.6); }
@@ -267,10 +267,9 @@ button.plus { display: grid; place-items: center; border: 1px dashed rgb(255 255
 .about-card { display: flex; gap: 16px; }
 button[aria-pressed='true'] { border-color: var(--go); box-shadow: 0 0 0 1px var(--go); }
 aside, .answer { display: grid; gap: 28px; }
-.panel { display: grid; gap: 14px; justify-items: start; padding-top: 20px; border-top: 1px solid var(--line); }
-.panel > p { color: var(--soft); margin-top: -8px; }
+.panel { display: grid; gap: 14px; justify-items: start; }
 .numbers { width: 100%; display: grid; gap: 8px 24px; }
-.numbers { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.numbers { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
 .number { display: flex; align-items: center; gap: 4px; }
 .number label { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .number button { width: 44px; padding: 0; }
@@ -291,9 +290,20 @@ input[type='search'] { width: 100%; }
 .guess .bar { grid-area: auto; }
 .warn { padding-left: 12px; border-left: 3px solid var(--them); }
 
+.with-menu { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.menu { position: relative; flex: none; }
+.menu summary { padding: 8px 14px; border: 1px solid var(--soft); border-radius: 6px; font-weight: 600; }
+.menu div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #10172e; box-shadow: 0 14px 34px rgb(0 0 0 / 0.6); }
+.menu button { white-space: nowrap; border-color: transparent; text-align: left; }
+.drawer { border: 1px solid var(--line); border-radius: 14px; background: #10172e; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+.tabs button { padding: 10px 4px; border: 0; border-bottom: 3px solid var(--line); border-radius: 0; color: var(--soft); white-space: nowrap; }
+.tabs button[aria-selected='true'] { color: var(--text); border-color: var(--go); }
+.tab-body { padding: 14px; }
+
 .tray { display: grid; gap: 10px; justify-items: start; }
 .tray > p { color: var(--soft); }
-.chips { width: 100%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.chips { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .chips button { display: flex; flex-direction: column; justify-content: center; padding: 5px 8px; min-height: 52px; text-align: left; line-height: 1.15; font-size: 0.875rem; background: var(--panel); border-color: var(--line); overflow-wrap: anywhere; }
 .chips small { font-weight: 400; color: var(--soft); }
 .chips button:disabled { background: none; color: var(--soft); }
@@ -310,6 +320,15 @@ dialog::backdrop { background: rgb(5 10 15 / 0.7); }
 
 @media (max-width: 900px) {
   main { grid-template-columns: minmax(0, 1fr); }
+  main:has(.drawer) { padding-bottom: 64px; }
+  main:has(.drawer) .dock { bottom: 48px; padding-bottom: 6px; }
+  .answer { scroll-margin-top: 12px; }
+  .drawer { position: fixed; z-index: 5; inset: auto 0 0; border-radius: 14px 14px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .drawer:not(.open) .tab-body { display: none; }
+  .drawer:not(.open) .tabs button { border-color: transparent; color: var(--soft); }
+  .drawer.open { box-shadow: 0 -14px 34px rgb(0 0 0 / 0.6); }
+  .drawer.gone { opacity: 0; pointer-events: none; }
+  .tab-body { max-height: 52dvh; overflow-y: auto; }
 }
 @media (max-width: 600px) {
   main { padding: 8px 12px 24px; row-gap: 10px; }
@@ -332,5 +351,4 @@ dialog::backdrop { background: rgb(5 10 15 / 0.7); }
   .fan { min-height: 94px; padding: 6px 12px 12px; }
   .held { flex-basis: 64px; }
   .turn-bar .main { padding-inline: 18px; }
-  .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

@@ -4,6 +4,7 @@ import { CardFace } from '../components/Card.tsx'
 import { CardEditor } from '../components/CardEditor.tsx'
 import { DeckDialog } from '../components/DeckDialog.tsx'
 import { Detail } from '../components/Detail.tsx'
+import { Drawer } from '../components/Drawer.tsx'
 import { Check, Names, NumberField } from '../components/Fields.tsx'
 import { Hand } from '../components/Hand.tsx'
 import { BOARD_CHOICES, DECK_CHOICES, HAND_CHOICES, LOCATION_CHOICES, Picker, type Choice } from '../components/Picker.tsx'
@@ -24,6 +25,7 @@ import {
   current, editLane, EMPTY, energyOf, fromTurn, load, questions, save, setAt, shownByThem, theirEnergyOf, theirHandOf,
   byChoice, toTurn, unknownCards, type HandCard, type Setup,
 } from '../setup.ts'
+import { stillness } from '../reveal.ts'
 import { answer, solve, type Solution } from '../solver/pool.ts'
 import { describe, energyLeft, threatsTo, typed, type Shown } from '../view.ts'
 
@@ -41,6 +43,12 @@ type Open =
   | null
 type NameList = 'discarded' | 'oppDiscarded' | 'seen'
 
+interface Dragged {
+  name: string
+  side: Side
+  from: 'hand' | 'chip' // the hand, or a button in the drawer
+}
+
 export function YourTurn() {
   const [{ setup, past }, setState] = useState(() => ({ setup: load(), past: [] as Setup[] }))
   const [deck, setDeck] = useState(loadDeck)
@@ -54,7 +62,9 @@ export function YourTurn() {
   const [plays, setPlays] = useState<Play[]>([])
   useEffect(() => save(setup), [setup])
   const answerRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (found) answerRef.current?.scrollIntoView({ block: 'nearest' }) }, [found])
+  const menu = useRef<HTMLDetailsElement>(null)
+  const [tab, setTab] = useState('theirs')
+  const [drawer, setDrawer] = useState(false)
 
   const getDecks = () => loadPredictor().then((p) => { setPredictor(p); return p })
   useEffect(() => { getDecks().catch((e: Error) => setError(e.message)) }, [])
@@ -76,6 +86,7 @@ export function YourTurn() {
   }
   const change = (update: (s: Setup) => Setup) =>
     show(({ setup, past }) => ({ setup: keepUp(setup, update), past: [...past.slice(-UNDO), setup] }))
+  const pickMenu = (update: (s: Setup) => Setup) => { change(update); menu.current!.open = false }
   const undo = () => show(({ setup, past }) => ({ setup: past.at(-1) ?? setup, past: past.slice(0, -1) }))
   const set = (part: Partial<Setup>) => change((s) => ({ ...s, ...part }))
 
@@ -87,9 +98,16 @@ export function YourTurn() {
     .map(({ name }, at) => ({ name, at, cost: costOf(turn, name), playable: true }))
     .filter(({ name }) => !plays.some(([p]) => p === name))
   const mine = holding?.side === ME ? hand.find(({ name }) => name === holding.name) : undefined
-  const drag = useDrag<{ name: string; cost: number }>(({ name }, target) => {
-    if (target === null || target === 'hand' || work !== null || !hasRoom(ME, +target)) return false
-    change((s) => play(s, ME, +target, name))
+  const drag = useDrag<Dragged>(({ name, side, from }, target) => {
+    if (target === null || work !== null) return false
+    if (target === 'hand') {
+      if (side === OPP || from === 'hand' || whereIs(setup, name) === 'hand' || setup.hand.length >= HAND_LIMIT) return false
+      change((s) => draw(s, name))
+      return true
+    }
+    if (!hasRoom(side, +target)) return false
+    change((s) => play(s, side, +target, name))
+    if (from === 'chip') setDrawer(false) // to see where it landed
     return true
   })
   const dragged = drag.held?.item ?? null
@@ -129,92 +147,40 @@ export function YourTurn() {
   const hidden = setup.discarded.length + setup.oppDiscarded.length + setup.seen.length > 0
   const editing = open?.kind === 'card' ? setup.board[open.side][open.loc][open.index] : undefined
 
-  return (
-    <>
-      <p class="intro">Add cards as they're played, or copy in a finished board. On the last turn, the solver guesses the opponent's hand and ranks your plays.</p>
-      <fieldset class="table match" disabled={work !== null}>
-        <legend class="hidden">Your board</legend>
-        <div class="actions">
-          <button onClick={() => change(() => EMPTY)}>New match</button>
-          <button onClick={() => change(() => fromTurn(lostMatch.turn))}>Load an example</button>
-        </div>
-
+  const tabs = [
+    { id: 'theirs', title: 'Their cards', body: (
         <Tray
-          title="Cards they might have" tap={(name) => hold(OPP, name)}
+          tap={(name) => { hold(OPP, name); setDrawer(false) }}
           chips={shown.length ? guesses.slice(0, LIKELY).map(([name, chance]) => ({
             name, note: `${Math.round(chance * 100)}%`, pressed: holding?.side === OPP && holding.name === name,
+            grab: drag.start({ name, side: OPP, from: 'chip' }),
           })) : []}
         >
-          {error ? <p role="alert">{error}</p>
-            : !shown.length ? <p>Add the first card they play and I'll guess the others.</p>
-            : !predictor && <p>Loading decks…</p>}
+          {error ? <p>{error}</p>
+            : !shown.length ? <p>Add the first card they play with a + on their side, and I'll guess the others.</p>
+            : !predictor ? <p>Loading decks…</p>
+            : <p>Tap or drag a card when they play it.</p>}
         </Tray>
-
-        {mine && !dragged && (
-          <Detail
-            name={mine.name} cost={mine.cost} power={CARDS[mine.name][1]} focus={false} close={() => setHolding(null)}
-            buttons={<>
-              <button onClick={() => change((s) => discard(s, mine.name))}>Discard</button>
-              <button onClick={() => change((s) => ({ ...s, hand: s.hand.filter((_, i) => i !== mine.at) }))} aria-label={`Remove ${mine.name} from your hand`}>Remove</button>
-            </>}
-          >
-            <NumberField label="Cost" value={mine.cost} set={(cost) => changeHand((cards) => setAt(cards, mine.at, { ...cards[mine.at], cost }))} />
-          </Detail>
-        )}
-        {reading && !dragged && <Detail name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)} />}
-
-        <Board
-          spots={board} locations={setup.locations} side={dragged ? ME : holding?.side} over={drag.over}
-          canPlace={(loc) => dragged ? hasRoom(ME, loc) : holding !== null && hasRoom(holding.side, loc)}
-          place={put} add={addCard}
-          read={(card, side, loc, index) => {
-            setHolding(null)
-            if (card.order) setReading(card)
-            else setOpen({ kind: 'card', side, loc, index })
-          }}
-          setLocation={(loc) => setOpen({
-            kind: 'pick', title: `${PLACE[loc]} location`, choices: LOCATION_CHOICES, room: 1,
-            pick: (name) => change((s) => ({ ...s, locations: setAt(s.locations, loc, name), used: s.used.filter(([, l]) => l !== loc) })),
-          })}
-        />
-
-        <div class="dock">
-          <Hand
-            cards={hand} selected={holding?.side === ME ? holding.name : null}
-            select={(name) => { setReading(null); setHolding(name ? { side: ME, name } : null) }}
-            grab={(name, cost) => drag.start({ name, cost })} dragged={dragged?.name ?? null}
-            message={work ?? (holding?.side === OPP
-              ? <>Where did they play {holding.name}? <button onClick={() => setHolding(null)}>Cancel</button></>
-              : plays.length ? `Best play: ${describe(plays)}` : !hand.length ? 'Add the cards in your hand.' : undefined)}
-            add={setup.hand.length < HAND_LIMIT ? () => setOpen({
-              kind: 'pick', title: 'Your hand', choices: HAND_CHOICES, first: deck, room: HAND_LIMIT - setup.hand.length,
-              pick: (name) => changeHand((cards) => [...cards, { name, cost: null }]),
-            }) : undefined}
-          />
-          <TurnBar
-            energy={energyLeft(turn, plays)} undo={past.length ? undo : undefined}
-            action={work ? 'Solving' : 'Find best play'} act={!work && setup.hand.length ? findBest : undefined}
-          />
-        </div>
-
-        <p class="note">Keep your hand in the same order as in the game. If a total doesn't match the game, tap a card to fix its Power.</p>
-
+    ) },
+    { id: 'deck', title: 'Your deck', body: (
         <Tray
-          title="Your deck" tap={(name) => change((s) => draw(s, name))}
+          tap={(name) => change((s) => draw(s, name))}
           chips={deck.map((name) => {
             const place = whereIs(setup, name)
+            const disabled = place === 'board' || (place !== 'hand' && setup.hand.length >= HAND_LIMIT)
             return {
               name, note: place === 'deck' ? `${CARDS[name][0]} Cost` : NOTE[place],
-              pressed: place === 'hand', disabled: place === 'board' || (place !== 'hand' && setup.hand.length >= HAND_LIMIT),
+              pressed: place === 'hand', disabled,
+              grab: disabled ? undefined : drag.start({ name, side: ME, from: 'chip' }),
             }
           })}
         >
-          <p>{deck.length ? 'Tap a card when you draw it.' : 'Save your deck once, and each card you draw takes one tap.'}</p>
+          <p>{deck.length ? 'Tap a card when you draw it, or drag it straight onto the board.' : 'Save your deck once, and each card you draw takes one tap.'}</p>
           <button onClick={() => setOpen({ kind: 'deck' })}>{deck.length ? 'Change deck' : 'Add your deck'}</button>
         </Tray>
-
-        <section class="panel">
-          <h2>Details</h2>
+    ) },
+    { id: 'details', title: 'Details', body: (
+        <div class="panel">
           <div class="numbers">
             <NumberField label="Turn" value={setup.number} min={6} max={7} set={(number) => set({ number })} />
             <NumberField label="Your Energy" value={energyOf(setup)} max={20} set={(energy) => set({ energy })} />
@@ -250,12 +216,79 @@ export function YourTurn() {
             {names('oppDiscarded', 'Cards they discarded')}
             {names('seen', "Other cards you've seen from them")}
           </details>
-        </section>
+          <p class="note">Keep your hand in the same order as in the game. If a total doesn't match the game, tap a card to fix its Power.</p>
+        </div>
+    ) },
+  ]
+
+  return (
+    <>
+      <div class="intro with-menu">
+        <p>Add cards as they're played, or copy in a finished board. The solver guesses their hand and ranks your last turn.</p>
+        <details class="menu" ref={menu} onKeyDown={(e) => { if (e.key === 'Escape') menu.current!.open = false }}>
+          <summary>Match</summary>
+          <div>
+            <button onClick={() => pickMenu(() => EMPTY)} disabled={work !== null}>New match</button>
+            <button onClick={() => pickMenu(() => fromTurn(lostMatch.turn))} disabled={work !== null}>Load an example</button>
+          </div>
+        </details>
+      </div>
+      <fieldset class="table match" disabled={work !== null}>
+        <legend class="hidden">Your board</legend>
+        {mine && !dragged && (
+          <Detail
+            name={mine.name} cost={mine.cost} power={CARDS[mine.name][1]} focus={false} close={() => setHolding(null)}
+            buttons={<>
+              <button onClick={() => change((s) => discard(s, mine.name))}>Discard</button>
+              <button onClick={() => change((s) => ({ ...s, hand: s.hand.filter((_, i) => i !== mine.at) }))} aria-label={`Remove ${mine.name} from your hand`}>Remove</button>
+            </>}
+          >
+            <NumberField label="Cost" value={mine.cost} set={(cost) => changeHand((cards) => setAt(cards, mine.at, { ...cards[mine.at], cost }))} />
+          </Detail>
+        )}
+        {reading && !dragged && <Detail name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)} />}
+
+        <Board
+          spots={board} locations={setup.locations} side={dragged ? dragged.side : holding?.side} over={drag.over}
+          canPlace={(loc) => dragged ? hasRoom(dragged.side, loc) : holding !== null && hasRoom(holding.side, loc)}
+          place={put} add={addCard}
+          read={(card, side, loc, index) => {
+            setHolding(null)
+            if (card.order) setReading(card)
+            else setOpen({ kind: 'card', side, loc, index })
+          }}
+          setLocation={(loc) => setOpen({
+            kind: 'pick', title: `${PLACE[loc]} location`, choices: LOCATION_CHOICES, room: 1,
+            pick: (name) => change((s) => ({ ...s, locations: setAt(s.locations, loc, name), used: s.used.filter(([, l]) => l !== loc) })),
+          })}
+        />
+
+        <div class="dock" data-drop="hand">
+          <Hand
+            cards={hand} selected={holding?.side === ME ? holding.name : null}
+            select={(name) => { setReading(null); setHolding(name ? { side: ME, name } : null) }}
+            grab={(name) => drag.start({ name, side: ME, from: 'hand' })} dragged={dragged?.side === ME ? dragged.name : null}
+            message={work ?? (error ? <span role="alert">{error}</span> : holding?.side === OPP
+              ? <>Where did they play {holding.name}? <button onClick={() => setHolding(null)}>Cancel</button></>
+              : plays.length ? <>{describe(plays)} <button onClick={() => answerRef.current?.scrollIntoView({ behavior: stillness() ? 'auto' : 'smooth' })}>See why</button></> : !hand.length ? 'Add the cards in your hand.' : undefined)}
+            add={setup.hand.length < HAND_LIMIT ? () => setOpen({
+              kind: 'pick', title: 'Your hand', choices: HAND_CHOICES, first: deck, room: HAND_LIMIT - setup.hand.length,
+              pick: (name) => changeHand((cards) => [...cards, { name, cost: null }]),
+            }) : undefined}
+          />
+          <TurnBar
+            energy={energyLeft(turn, plays)} undo={past.length ? undo : undefined}
+            action={work ? 'Solving' : 'Find best play'} act={!work && setup.hand.length ? findBest : undefined}
+          />
+        </div>
+
+
+
       </fieldset>
 
       {drag.held && (
         <div class="ghost" ref={drag.ghost} style={drag.held.box} aria-hidden="true">
-          <CardFace name={drag.held.item.name} cost={drag.held.item.cost} power={CARDS[drag.held.item.name][1]} />
+          <CardFace name={drag.held.item.name} cost={drag.held.item.side === ME ? costOf(turn, drag.held.item.name) : CARDS[drag.held.item.name][0]} power={CARDS[drag.held.item.name][1]} />
         </div>
       )}
 
@@ -275,6 +308,10 @@ export function YourTurn() {
             {choices.length > 0 && <p class="warn">You might be able to move or Activate {choices.join(', ')}. The solver only looks at playing cards.</p>}
           </section>
         )}
+        <Drawer
+          tabs={tabs} tab={tab} open={drawer} away={dragged?.from === 'chip'} disabled={work !== null}
+          show={(id, open) => { setTab(id); setDrawer(open) }}
+        />
       </aside>
 
       {open?.kind === 'pick' && <Picker key={open.title} {...open} close={() => setOpen(null)} />}
