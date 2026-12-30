@@ -10,6 +10,7 @@ import { useDrag } from '../drag.ts'
 import { CARDS, costOf } from '../engine/rules.ts'
 import type { Play } from '../engine/types.ts'
 import type { Match } from '../match.ts'
+import { boardAt, useReveal, winnerOf } from '../reveal.ts'
 import { solve, type Solution } from '../solver/pool.ts'
 import { energyLeft, finish, legality, planned, type Ending, type Shown } from '../view.ts'
 
@@ -33,7 +34,12 @@ export function LostMatch({ match }: { match: Match }) {
   const [error, setError] = useState('')
 
   const legal = useMemo(() => legality(turn), [turn])
-  const board = useMemo(() => ending?.board ?? planned(turn, plays), [turn, plays, ending])
+  const { at, play, stop } = useReveal(ending?.steps)
+  const board = useMemo(
+    () => (!ending ? planned(turn, plays) : at === null || at >= ending.steps.length ? ending.board : boardAt(ending.steps, at)),
+    [turn, plays, ending, at],
+  )
+  const flipped = ending && at !== null ? board.flatMap((spot) => spot.cards.flat()).find((card) => card.mark === 'flip') : undefined
   const canAdd = (name: string, loc: number) => legal([...plays, [name, loc]])
   const hand = turn.hand
     .filter((name) => !plays.some(([p]) => p === name))
@@ -44,6 +50,7 @@ export function LostMatch({ match }: { match: Match }) {
     setSelected(null)
     setReading(null)
     setEnding(null)
+    stop()
   }
 
   /** The plays after putting a dragged card at a location, or null if that isn't allowed. */
@@ -100,12 +107,19 @@ export function LostMatch({ match }: { match: Match }) {
           texts={match.places}
           canPlace={(loc) => (dragged ? dropped(dragged, loc) !== null : !ending && selected !== null && canAdd(selected, loc))}
           place={(loc) => change([...plays, [selected!, loc]])}
-          read={(card) => { setSelected(null); setReading(card) }}
+          read={(card) => { if (at !== null) return; setSelected(null); setReading(card) }}
           grab={({ name, power, order }) => drag.start({ name, power, cost: costOf(turn, name), order: order! })}
           dragged={dragged?.order ?? null}
           over={drag.over}
+          step={at}
+          winners={ending && (at === null || at >= ending.steps.length) ? board.map((spot, loc) => winnerOf(spot.totals, turn.locations[loc])) : null}
         />
-        {ending ? (
+        {ending && at !== null ? (
+          <div class="dock playing">
+            <p class="about" aria-live="polite">{flipped ? `${flipped.name} is revealed` : at === 0 ? 'Revealing the cards' : 'The turn ends'}</p>
+            <button>Skip</button>
+          </div>
+        ) : ending ? (
           <Verdict ending={ending} replyText={match.replyText} again={() => change([])} />
         ) : (
           <div class="dock" data-drop="hand">
@@ -117,7 +131,7 @@ export function LostMatch({ match }: { match: Match }) {
             <TurnBar
               energy={energyLeft(turn, plays)}
               undo={plays.length ? () => change(plays.slice(0, -1)) : undefined}
-              end={() => { select(null); setEnding(finish(turn, plays, reply, beliefs)) }}
+              end={() => { select(null); setEnding(finish(turn, plays, reply, beliefs)); play() }}
             />
           </div>
         )}

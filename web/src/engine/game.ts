@@ -625,13 +625,17 @@ export function resolve(turn: Turn, plays: Play[], reply: Reply, chance: Chance,
   const first: Side = ahead ? (ahead > 0 ? ME : OPP) : queue[ME].length && queue[OPP].length ? chance.pick(SIDES) : ME
   watch?.(game, 'start', null)
   for (const side of [first, (1 - first) as Side]) {
+    let shown: Unit | null = null // reported late, so their discards show up with their last card
     for (const [loc, unit] of queue[side]) {
+      if (shown) watch?.(game, 'reveal', shown)
+      shown = null
       const now = game.board[side].findIndex((here) => here.includes(unit)) // Juggernaut may have moved it
       if (now < 0) continue
       game.reveal(side, now, unit, queue[side].filter(([l]) => l === loc).length)
-      watch?.(game, 'reveal', unit)
+      shown = unit
     }
     if (side === OPP) game.discards[OPP] += reply.discards
+    if (shown) watch?.(game, 'reveal', shown)
   }
   game.endOfTurn()
   game.endOfGame()
