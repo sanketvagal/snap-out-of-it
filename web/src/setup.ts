@@ -2,7 +2,7 @@
 import { Game, NOTHING } from './engine/game.ts'
 import { Chance } from './engine/luck.ts'
 import { BY_CHOICE, CARDS, costOf, KIND, KNOWN, NO_ABILITY } from './engine/rules.ts'
-import type { Held, Side, Turn } from './engine/types.ts'
+import type { Held, Play, Side, Turn } from './engine/types.ts'
 import { HAND_LIMIT, ME, OPP } from './engine/types.ts'
 
 export interface BoardCard {
@@ -188,6 +188,7 @@ export function fromTurn(turn: Turn): Setup {
 }
 
 const KEY = 'snap-out-of-it-board'
+const PLAYS = 'snap-out-of-it-plays' // cards put down but not confirmed
 
 export function load(): Setup {
   try {
@@ -198,8 +199,19 @@ export function load(): Setup {
   }
 }
 
-export function save(s: Setup) {
+/** Check these against the board before using them. */
+export function loadPlays(): Play[] {
   try {
+    const saved: unknown = JSON.parse(localStorage.getItem(PLAYS) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((p) => Array.isArray(p) && p[0] in CARDS && [0, 1, 2].includes(p[1])) : []
+  } catch {
+    return []
+  }
+}
+
+export function save(s: Setup, plays: Play[]) {
+  try {
+    localStorage.setItem(PLAYS, JSON.stringify(plays))
     localStorage.setItem(KEY, JSON.stringify(s))
   } catch {
     // private windows can refuse storage; the board still works until the tab closes

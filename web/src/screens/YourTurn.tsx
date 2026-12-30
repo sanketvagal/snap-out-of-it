@@ -19,12 +19,13 @@ import type { Predictor } from '../engine/predictor.ts'
 import { CARDS, costOf } from '../engine/rules.ts'
 import type { Belief, Play, Side } from '../engine/types.ts'
 import { HAND_LIMIT, ME, OPP, SLOTS } from '../engine/types.ts'
-import { destroy, discard, draw, keepUp, loadDeck, move, play, remove, saveDeck, whereIs } from '../live.ts'
+import { destroy, discard, draw, loadDeck, move, play, remove, saveDeck, whereIs } from '../live.ts'
 import { lostMatch } from '../match.ts'
 import {
-  current, editLane, EMPTY, energyOf, fromTurn, load, questions, save, setAt, shownByThem, theirEnergyOf, theirHandOf,
+  current, editLane, EMPTY, energyOf, fromTurn, load, loadPlays, questions, save, setAt, shownByThem, theirEnergyOf, theirHandOf,
   byChoice, toTurn, unknownCards, type HandCard, type Setup,
 } from '../setup.ts'
+import { confirm, edit, fit, handLeft, place, takeBack, type Plan } from '../plan.ts'
 import { stillness } from '../reveal.ts'
 import { answer, solve, type Solution } from '../solver/pool.ts'
 import { describe, energyLeft, threatsTo, typed, type Shown } from '../view.ts'
@@ -33,6 +34,7 @@ const HANDS = 1000
 const LIKELY = 12 // cards to offer from the predictor
 const PLAUSIBLE = 60 // guesses that come first in a search
 const UNDO = 50
+const LOCS = [0, 1, 2]
 const PLACE = ['Left', 'Middle', 'Right']
 const NOTE = { hand: 'In hand', board: 'On the board', discarded: 'Discarded', destroyed: 'Destroyed' }
 
@@ -46,11 +48,16 @@ type NameList = 'discarded' | 'oppDiscarded' | 'seen'
 interface Dragged {
   name: string
   side: Side
-  from: 'hand' | 'chip' // the hand, or a button in the drawer
+  from: 'hand' | 'chip' // the hand or board, or a button in the drawer
+  order: number | null // set when I already put it down this turn
 }
 
 export function YourTurn() {
-  const [{ setup, past }, setState] = useState(() => ({ setup: load(), past: [] as Setup[] }))
+  const [{ plan, past }, setState] = useState(() => {
+    const setup = load()
+    return { plan: { setup, plays: fit(toTurn(setup), loadPlays()), advice: false } as Plan, past: [] as Plan[] }
+  })
+  const { setup, plays, advice } = plan
   const [deck, setDeck] = useState(loadDeck)
   const [holding, setHolding] = useState<{ side: Side; name: string } | null>(null)
   const [reading, setReading] = useState<Shown | null>(null) // a card from the solver's play
@@ -59,9 +66,9 @@ export function YourTurn() {
   const [error, setError] = useState('') // from the solver
   const [deckError, setDeckError] = useState('')
   const [work, setWork] = useState<string | null>(null)
-  const [found, setFound] = useState<{ solution: Solution; beliefs: Belief[] } | null>(null)
-  const [plays, setPlays] = useState<Play[]>([])
-  useEffect(() => save(setup), [setup])
+  const [answered, setAnswered] = useState<{ setup: Setup; solution: Solution; beliefs: Belief[] } | null>(null)
+  const found = answered?.setup === setup ? answered : null // any change to the match makes the answer wrong
+  useEffect(() => save(setup, advice ? [] : plays), [setup, plays, advice])
   const answerRef = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDetailsElement>(null)
   const [tab, setTab] = useState('theirs')
@@ -77,54 +84,67 @@ export function YourTurn() {
   const threats = useMemo(() => (found ? threatsTo(turn, plays, found.beliefs) : []), [turn, plays, found])
   const ask = questions(setup), unknown = unknownCards(setup), choices = byChoice(setup)
 
-  /** Any change makes the old answer wrong, so it goes away. */
-  function show(next: (old: { setup: Setup; past: Setup[] }) => { setup: Setup; past: Setup[] }) {
-    setState(next)
-    setFound(null)
-    setError('')
-    preview([])
+  /** Every change goes through here, so Undo can take it back. Null means nothing changed. */
+  function act(next: (plan: Plan) => Plan | null) {
+    setState((old) => {
+      const plan = next(old.plan)
+      return plan ? { plan, past: [...old.past.slice(-UNDO), old.plan] } : old
+    })
+    settle()
   }
-  /** Shows a play from the solver on the board, or takes it off again. */
-  function preview(next: Play[]) {
-    setPlays(next)
+  function settle() {
+    setError('')
     setHolding(null)
     setReading(null)
   }
-  const change = (update: (s: Setup) => Setup) =>
-    show(({ setup, past }) => ({ setup: keepUp(setup, update), past: [...past.slice(-UNDO), setup] }))
+  const change = (update: (s: Setup) => Setup) => act((plan) => edit(plan, update))
+  const suggest = (plays: Play[]) => act((plan) => ({ ...plan, plays, advice: true }))
   const pickMenu = (update: (s: Setup) => Setup) => { change(update); menu.current!.open = false }
-  const undo = () => plays.length ? preview([]) : show(({ setup, past }) => ({ setup: past.at(-1) ?? setup, past: past.slice(0, -1) }))
+  const undo = () => {
+    setState(({ plan, past }) => ({ plan: past.at(-1) ?? plan, past: past.slice(0, -1) }))
+    settle()
+  }
   const set = (part: Partial<Setup>) => change((s) => ({ ...s, ...part }))
 
   const changeHand = (update: (cards: HandCard[]) => HandCard[]) => change((s) => ({ ...s, hand: update(s.hand) }))
 
   const board = useMemo(() => typed(game, turn, plays), [game, turn, plays])
-  const hasRoom = (side: Side, loc: number) => setup.board[side][loc].length < SLOTS
-  const hand = setup.hand
-    .map(({ name }, at) => ({ name, at, cost: costOf(turn, name), playable: true }))
-    .filter(({ name }) => !plays.some(([p]) => p === name))
+  const canPlay = (name: string, loc: number, order: number | null = null) => place(plan, name, loc, order) !== null
+  const hasRoom = (loc: number) => setup.board[OPP][loc].length < SLOTS
+  const hand = handLeft(setup, plays).map((card) => ({ ...card, cost: costOf(turn, card.name), playable: LOCS.some((loc) => canPlay(card.name, loc)) }))
   const mine = holding?.side === ME ? hand.find(({ name }) => name === holding.name) : undefined
-  const drag = useDrag<Dragged>(({ name, side, from }, target) => {
+  const drag = useDrag<Dragged>(({ name, side, from, order }, target) => {
     if (target === null || work !== null) return false
     if (target === 'hand') {
-      if (side === OPP || from === 'hand' || whereIs(setup, name) === 'hand' || setup.hand.length >= HAND_LIMIT) return false
-      change((s) => draw(s, name))
+      if (order) act((plan) => takeBack(plan, order))
+      else if (side === OPP || from === 'hand' || whereIs(setup, name) === 'hand' || setup.hand.length >= HAND_LIMIT) return false
+      else change((s) => draw(s, name))
       return true
     }
-    if (!hasRoom(side, +target)) return false
-    change((s) => play(s, side, +target, name))
+    if (side === OPP ? !hasRoom(+target) : !canPlay(name, +target, order)) return false
+    if (side === OPP) change((s) => play(s, OPP, +target, name))
+    else act((plan) => place(plan, name, +target, order))
     if (from === 'chip') setDrawer(false) // to see where it landed
     return true
   })
   const dragged = drag.held?.item ?? null
 
-  const put = (loc: number) => holding && change((s) => play(s, holding.side, loc, holding.name))
+  const put = (loc: number) => {
+    if (holding?.side === OPP) change((s) => play(s, OPP, loc, holding.name))
+    else if (holding) act((plan) => place(plan, holding.name, loc))
+  }
+  /** A card from my hand is only put down. Any other card goes straight on the board, to copy in a match. */
+  const addMine = (name: string, loc: number) => act((plan) =>
+    handLeft(plan.setup, plan.plays).some((c) => c.name === name) ? place(plan, name, loc) : edit(plan, (s) => play(s, ME, loc, name)))
+  const blocked = (cost: number) => cost > energyLeft(turn, plays)
+    ? "You don't have enough Energy. If that's wrong, change the Cost here or your Energy in Details."
+    : "You can't play this card now."
   const hold = (side: Side, name: string) => setHolding(holding?.side === side && holding.name === name ? null : { side, name })
   const addCard = (side: Side, loc: number) => holding?.side === side ? put(loc) : setOpen({
-    kind: 'pick', title: `${side === ME ? 'Your' : 'Their'} cards, ${PLACE[loc].toLowerCase()}`, choices: BOARD_CHOICES,
-    first: side === ME ? [...setup.hand.map((c) => c.name), ...deck] : guesses.slice(0, PLAUSIBLE).map(([name]) => name),
+    kind: 'pick', title: `${side === ME ? 'Your' : 'Their'} cards, ${PLACE[loc].toLowerCase()}`, choices: side === ME ? BOARD_CHOICES.filter(({ name }) => !hand.some((c) => c.name === name) || canPlay(name, loc)) : BOARD_CHOICES,
+    first: side === ME ? [...hand.filter((c) => canPlay(c.name, loc)).map((c) => c.name), ...deck] : guesses.slice(0, PLAUSIBLE).map(([name]) => name),
     room: 1, // usually one card lands at a time
-    pick: (name) => change((s) => play(s, side, loc, name)),
+    pick: (name) => (side === ME ? addMine(name, loc) : change((s) => play(s, OPP, loc, name))),
   })
   const addName = (key: NameList, title: string) => setOpen({
     kind: 'pick', title, choices: DECK_CHOICES, room: 12, pick: (name) => change((s) => ({ ...s, [key]: [...s[key], name] })),
@@ -134,8 +154,7 @@ export function YourTurn() {
   )
 
   async function findBest() {
-    setError('')
-    preview([])
+    settle()
     const solving = setup
     try {
       setWork('Guessing their hand')
@@ -143,8 +162,8 @@ export function YourTurn() {
       const hands = model.hands(shown, theirHandOf(solving), HANDS, new Luck(1))
       const beliefs = await answer(turn, hands, theirEnergyOf(solving), (p) => setWork(`Working out replies, ${Math.round(p * 100)}%`))
       const solution = await solve(turn, beliefs, (p) => setWork(`Trying plays, ${Math.round(p * 100)}%`))
-      setFound({ solution, beliefs })
-      preview(solution.ranked[0].plays)
+      setAnswered({ setup, solution, beliefs })
+      suggest(solution.ranked[0].plays)
     } catch (e) {
       setError(`The solver stopped: ${(e as Error).message}`)
     }
@@ -160,7 +179,7 @@ export function YourTurn() {
           tap={(name) => { hold(OPP, name); setDrawer(false) }}
           chips={shown.length ? guesses.slice(0, LIKELY).map(([name, chance]) => ({
             name, note: `${Math.round(chance * 100)}%`, pressed: holding?.side === OPP && holding.name === name,
-            grab: drag.start({ name, side: OPP, from: 'chip' }),
+            grab: drag.start({ name, side: OPP, from: 'chip', order: null }),
           })) : []}
         >
           {!predictor && deckError ? <p>{deckError}</p>
@@ -173,12 +192,12 @@ export function YourTurn() {
         <Tray
           tap={(name) => change((s) => draw(s, name))}
           chips={deck.map((name) => {
-            const place = whereIs(setup, name)
-            const disabled = place === 'board' || (place !== 'hand' && setup.hand.length >= HAND_LIMIT)
+            const where = plays.some(([p]) => p === name) ? 'board' : whereIs(setup, name)
+            const disabled = where === 'board' || (where !== 'hand' && setup.hand.length >= HAND_LIMIT)
             return {
-              name, note: place === 'deck' ? `${CARDS[name][0]} Cost` : NOTE[place],
-              pressed: place === 'hand', disabled,
-              grab: disabled ? undefined : drag.start({ name, side: ME, from: 'chip' }),
+              name, note: where === 'deck' ? `${CARDS[name][0]} Cost` : NOTE[where],
+              pressed: where === 'hand', disabled,
+              grab: disabled ? undefined : drag.start({ name, side: ME, from: 'chip', order: null }),
             }
           })}
         >
@@ -244,7 +263,7 @@ export function YourTurn() {
         <legend class="hidden">Your board</legend>
         {mine && !dragged && (
           <Detail
-            name={mine.name} cost={mine.cost} power={CARDS[mine.name][1]} focus={false} close={() => setHolding(null)}
+            name={mine.name} cost={mine.cost} power={CARDS[mine.name][1]} focus={false} close={() => setHolding(null)} note={mine.playable ? undefined : blocked(mine.cost)}
             buttons={<>
               <button onClick={() => change((s) => discard(s, mine.name))}>Discard</button>
               <button onClick={() => change((s) => ({ ...s, hand: s.hand.filter((_, i) => i !== mine.at) }))} aria-label={`Remove ${mine.name} from your hand`}>Remove</button>
@@ -256,11 +275,16 @@ export function YourTurn() {
             }} />
           </Detail>
         )}
-        {reading && !dragged && <Detail name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)} />}
+        {reading && !dragged && <Detail name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)}
+          takeBack={reading.order ? () => act((plan) => takeBack(plan, reading.order!)) : undefined} />}
 
         <Board
           spots={board} locations={setup.locations} side={dragged ? dragged.side : holding?.side} over={drag.over}
-          canPlace={(loc) => dragged ? hasRoom(dragged.side, loc) : holding !== null && hasRoom(holding.side, loc)}
+          canPlace={(loc) => {
+            const card = dragged ?? holding
+            return card !== null && (card.side === OPP ? hasRoom(loc) : canPlay(card.name, loc, dragged?.order))
+          }}
+          grab={({ name, order }) => drag.start({ name, side: ME, from: 'hand', order: order! })} dragged={dragged?.order}
           place={put} add={addCard}
           read={(card, side, loc, index) => {
             setHolding(null)
@@ -277,18 +301,23 @@ export function YourTurn() {
           <Hand
             cards={hand} selected={holding?.side === ME ? holding.name : null}
             select={(name) => { setReading(null); setHolding(name ? { side: ME, name } : null) }}
-            grab={(name) => drag.start({ name, side: ME, from: 'hand' })} dragged={dragged?.side === ME ? dragged.name : null}
+            grab={(name) => drag.start({ name, side: ME, from: 'hand', order: null })} dragged={dragged?.side === ME && !dragged.order ? dragged.name : null}
             message={work ?? (holding?.side === OPP
               ? <>Where did they play {holding.name}? <button onClick={() => setHolding(null)}>Cancel</button></>
               : error ? <span role="alert">{error}</span>
-              : plays.length ? <>{describe(plays)} <button onClick={() => answerRef.current?.scrollIntoView({ behavior: stillness() ? 'auto' : 'smooth' })}>See why</button></> : !hand.length ? 'Add the cards in your hand.' : undefined)}
+              : plays.length ? <>
+                {advice ? 'The solver would play this.' : `${plays.length} card${plays.length > 1 ? 's' : ''} put down.`}{' '}
+                <button onClick={() => act(confirm)}>Confirm</button>
+                {found && <button onClick={() => answerRef.current?.scrollIntoView({ behavior: stillness() ? 'auto' : 'smooth' })}>See why</button>}
+              </>
+              : !hand.length ? 'Add the cards in your hand.' : undefined)}
             add={setup.hand.length < HAND_LIMIT ? () => setOpen({
               kind: 'pick', title: 'Your hand', choices: HAND_CHOICES, first: deck, room: HAND_LIMIT - setup.hand.length,
               pick: (name) => changeHand((cards) => [...cards, { name, cost: null }]),
             }) : undefined}
           />
           <TurnBar
-            energy={energyLeft(turn, plays)} undo={past.length || plays.length ? undo : undefined}
+            energy={energyLeft(turn, plays)} undo={past.length ? undo : undefined}
             action={work ? 'Solving' : 'Find best play'} act={!work && setup.hand.length ? findBest : undefined}
           />
         </div>
@@ -303,7 +332,7 @@ export function YourTurn() {
       <aside>
         {found ? (
           <div class="answer" ref={answerRef}>
-            <Results solution={found.solution} replies={found.beliefs.length} current={plays} show={preview} />
+            <Results solution={found.solution} replies={found.beliefs.length} current={plays} show={suggest} />
             <section class="guess">
               <h2>What beats it</h2>
               <p>{describe(plays)}</p>

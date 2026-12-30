@@ -3,7 +3,7 @@ import { Game, leader, NOTHING } from './engine/game.ts'
 import { Chance, outcomes } from './engine/luck.ts'
 import { record, type Step } from './engine/record.ts'
 import { costOf, held } from './engine/rules.ts'
-import { judge, legalPlays } from './engine/solver.ts'
+import { judge } from './engine/solver.ts'
 import type { Belief, Play, Reply, Turn } from './engine/types.ts'
 import { ME, OPP } from './engine/types.ts'
 import { boardAt } from './reveal.ts'
@@ -74,12 +74,6 @@ export function finish(turn: Turn, plays: Play[], reply: Reply, beliefs: Belief[
 }
 
 export const energyLeft = (turn: Turn, plays: Play[]) => plays.reduce((left, [name]) => left - costOf(turn, name), turn.energy)
-
-/** Answers "can I add this card here?" with the solver's own list of legal plays. */
-export function legality(turn: Turn) {
-  const legal = new Set(legalPlays(turn).map((plays) => JSON.stringify(plays)))
-  return (plays: Play[]) => legal.has(JSON.stringify(plays))
-}
 
 const NAMES = ['left', 'middle', 'right']
 export const describe = (plays: Play[]) => plays.length ? plays.map(([name, loc]) => `${name} ${NAMES[loc]}`).join(', ') : 'Play nothing'

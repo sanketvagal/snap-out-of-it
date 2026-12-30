@@ -19,7 +19,8 @@ guesses the opponent's hand from the cards they have shown. It all runs in your 
 board never leaves your computer.
 
 You can also keep it open during a match and add cards as they're played. Paste your deck in once,
-and each card you draw takes one tap. After the opponent's first card, it shows the 12 cards they
+and each card you draw takes one tap. Cards you play use Energy, and you can take
+them back until you press Confirm. After the opponent's first card, it shows the 12 cards they
 most likely have as buttons. In 600 simulated games those buttons had 43% of the cards the opponent
 played. Adding their cards took about 24 taps and letters a game, down from 42 in the old version.
 
@@ -44,6 +45,7 @@ tries every play on some of the replies first, then checks the best 60 on all of
 - `web/src/engine/` has the rules, the opponent and the deck predictor. It knows nothing about the page.
 - `web/src/solver/` splits the work across threads.
 - `web/src/setup.ts` turns the board you typed into a turn. You enter Power as the game shows it.
+- `web/src/plan.ts` has the cards you've put down but not confirmed.
 - `web/src/live.ts` reads your deck and follows cards as they are drawn, played, moved and destroyed.
 - `web/src/reveal.ts` plays out a finished turn, using the steps `web/src/engine/record.ts` keeps.
 - `web/src/drag.ts` handles dragging, and `web/src/art.ts` draws the card pictures.
