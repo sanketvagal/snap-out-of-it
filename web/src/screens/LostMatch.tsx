@@ -131,7 +131,8 @@ export function LostMatch({ match }: { match: Match }) {
             <TurnBar
               energy={energyLeft(turn, plays)}
               undo={plays.length ? () => change(plays.slice(0, -1)) : undefined}
-              end={() => { select(null); setEnding(finish(turn, plays, reply, beliefs)); play() }}
+              action="End turn"
+              act={() => { select(null); setEnding(finish(turn, plays, reply, beliefs)); play() }}
             />
           </div>
         )}
