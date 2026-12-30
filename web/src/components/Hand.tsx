@@ -1,5 +1,4 @@
 import { CARDS } from '../engine/rules.ts'
-import { CARD_TEXT } from '../match.ts'
 import { CardFace } from './Card.tsx'
 
 const TILT = 4 // degrees between neighbors in the fan
@@ -14,14 +13,9 @@ interface Props {
 }
 
 export function Hand({ cards, selected, select, grab, dragged }: Props) {
-  const picked = cards.find(({ name }) => name === selected)
   return (
     <section class="hand" aria-label="Your hand">
-      <p class="about" aria-live="polite">
-        {!picked ? 'Drag a card to a location, or tap it to read it.' : <>
-          <strong>{picked.name}</strong> {CARD_TEXT[picked.name]} {!picked.playable && <em>You can't play this card now.</em>}
-        </>}
-      </p>
+      <p class="about">{selected ? 'Now choose a location.' : 'Drag a card to a location, or tap it to read it.'}</p>
       <div class="fan">
         {cards.map(({ name, cost, playable }, i) => {
           const off = i - (cards.length - 1) / 2

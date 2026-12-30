@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
 import { Board } from '../components/Board.tsx'
 import { CardFace } from '../components/Card.tsx'
+import { Detail } from '../components/Detail.tsx'
 import { Hand } from '../components/Hand.tsx'
 import { Results } from '../components/Results.tsx'
 import { TurnBar } from '../components/TurnBar.tsx'
@@ -10,7 +11,7 @@ import { CARDS, costOf } from '../engine/rules.ts'
 import type { Play } from '../engine/types.ts'
 import type { Match } from '../match.ts'
 import { solve, type Solution } from '../solver/pool.ts'
-import { energyLeft, finish, legality, planned, type Ending } from '../view.ts'
+import { energyLeft, finish, legality, planned, type Ending, type Shown } from '../view.ts'
 
 const LOCS = [0, 1, 2]
 
@@ -25,6 +26,7 @@ export function LostMatch({ match }: { match: Match }) {
   const { turn, beliefs, reply } = match
   const [plays, setPlays] = useState<Play[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  const [reading, setReading] = useState<Shown | null>(null) // a card on the board
   const [ending, setEnding] = useState<Ending | null>(null)
   const [solution, setSolution] = useState<Solution | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
@@ -40,6 +42,7 @@ export function LostMatch({ match }: { match: Match }) {
   function change(next: Play[]) {
     setPlays(legal(next) ? next : [])
     setSelected(null)
+    setReading(null)
     setEnding(null)
   }
 
@@ -60,6 +63,8 @@ export function LostMatch({ match }: { match: Match }) {
     return next !== null
   })
   const dragged = drag.held?.item ?? null
+  const picked = hand.find(({ name }) => name === selected)
+  const select = (name: string | null) => { setSelected(name); setReading(null) }
   const takeBack = (order: number) => change(plays.filter((_, i) => i !== order - 1))
 
   async function findBest() {
@@ -77,13 +82,25 @@ export function LostMatch({ match }: { match: Match }) {
     <>
       <p class="intro">I lost this Marvel Snap match on the last turn. Win two of the three locations to do better than I did.</p>
       <div class="table match">
+        {!dragged && picked && (
+          <Detail
+            name={picked.name} cost={picked.cost} power={CARDS[picked.name][1]} focus={false} close={() => select(null)}
+            note={picked.playable ? undefined : "You can't play this card now."}
+          />
+        )}
+        {!dragged && reading && (
+          <Detail
+            name={reading.name} cost={CARDS[reading.name]?.[0]} power={reading.power} focus close={() => setReading(null)}
+            takeBack={reading.order && !ending ? () => takeBack(reading.order!) : undefined}
+          />
+        )}
         <Board
           spots={board}
           locations={turn.locations}
           texts={match.places}
           canPlace={(loc) => (dragged ? dropped(dragged, loc) !== null : !ending && selected !== null && canAdd(selected, loc))}
           place={(loc) => change([...plays, [selected!, loc]])}
-          takeBack={takeBack}
+          read={(card) => { setSelected(null); setReading(card) }}
           grab={({ name, power, order }) => drag.start({ name, power, cost: costOf(turn, name), order: order! })}
           dragged={dragged?.order ?? null}
           over={drag.over}
@@ -93,14 +110,14 @@ export function LostMatch({ match }: { match: Match }) {
         ) : (
           <div class="dock" data-drop="hand">
             <Hand
-              cards={hand} selected={selected} select={setSelected}
+              cards={hand} selected={selected} select={select}
               grab={(name, cost) => drag.start({ name, cost, power: CARDS[name][1], order: null })}
               dragged={dragged && !dragged.order ? dragged.name : null}
             />
             <TurnBar
               energy={energyLeft(turn, plays)}
               undo={plays.length ? () => change(plays.slice(0, -1)) : undefined}
-              end={() => { setSelected(null); setEnding(finish(turn, plays, reply, beliefs)) }}
+              end={() => { select(null); setEnding(finish(turn, plays, reply, beliefs)) }}
             />
           </div>
         )}

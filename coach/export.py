@@ -2,11 +2,14 @@
 
     python -m coach.export cards           card list for both engines (needs the Kaggle files)
     python -m coach.export rules           card and location lists
+    python -m coach.export text            what each card says (needs the Kaggle files)
     python -m coach.export decks           the deck predictor (needs the Kaggle files)
     python -m coach.export match           the lost turn (needs numpy and the Kaggle files)
     python -m coach.export check [cases]   random turns to compare the two engines on
 """
+import csv
 import gzip
+import html
 import json
 import random
 import re
@@ -55,6 +58,14 @@ def rules():
         "cards": {n: [*c, " ".join(KIND[n])] for n, c in CARDS.items()}, "known": sorted(KNOWN),
         "movable": sorted(MOVABLE), "activate": sorted(ACTIVATE), "tokens": sorted(NO_ABILITY - set(CARDS)),
         "active": sorted(locations.ACTIVE), "done": sorted(locations.DONE), "unsupported": locations.UNSUPPORTED})
+
+
+def text():
+    csv.field_size_limit(10 ** 9)
+    with open(WEB.parent / "data" / "kaggle" / "cards.csv", encoding="utf8", newline="") as file:
+        says = {row["name"]: " ".join(html.unescape(re.sub(r"<[^>]+>", "", row["ability"])).split())
+                for row in csv.DictReader(file)}
+    write("src/data/text.json", {name: says[name] for name in sorted(CARDS) if says.get(name)})
 
 
 def match(hands=1000):
@@ -169,6 +180,6 @@ def decks():
 
 if __name__ == "__main__":
     job, *count = sys.argv[1:] or ["help"]
-    if job not in ("cards", "rules", "match", "check", "decks"):
+    if job not in ("cards", "rules", "text", "match", "check", "decks"):
         sys.exit(__doc__)
-    {"cards": cards, "rules": rules, "match": match, "check": check, "decks": decks}[job](*map(int, count))
+    {"cards": cards, "rules": rules, "text": text, "match": match, "check": check, "decks": decks}[job](*map(int, count))
