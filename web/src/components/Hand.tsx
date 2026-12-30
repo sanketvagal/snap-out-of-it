@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { CARDS } from '../engine/rules.ts'
 import { CardFace } from './Card.tsx'
 
@@ -10,18 +11,20 @@ interface Props {
   select: (name: string | null) => void
   grab: (name: string, cost: number) => (e: PointerEvent) => void // starts dragging a card
   dragged: string | null
+  message?: ComponentChildren // shown above the cards
+  add?: () => void // lets any card be added
 }
 
-export function Hand({ cards, selected, select, grab, dragged }: Props) {
+export function Hand({ cards, selected, select, grab, dragged, message, add }: Props) {
   return (
     <section class="hand" aria-label="Your hand">
-      <p class="about">{selected ? 'Now choose a location.' : 'Drag a card to a location, or tap it to read it.'}</p>
+      <div class="about">{message ?? (selected ? 'Now choose a location.' : 'Drag a card to a location, or tap it to read it.')}</div>
       <div class="fan">
         {cards.map(({ name, cost, playable }, i) => {
           const off = i - (cards.length - 1) / 2
           return (
             <button
-              key={name}
+              key={`${name}${i}`}
               class={`held ${playable ? '' : 'stuck'} ${dragged === name ? 'away' : ''}`}
               style={{ '--tilt': `${off * TILT}deg`, '--dip': `${off * off * DIP}px` }}
               aria-pressed={selected === name}
@@ -33,6 +36,7 @@ export function Hand({ cards, selected, select, grab, dragged }: Props) {
             </button>
           )
         })}
+        {add && <button class="held plus" onClick={add} aria-label="Add card to your hand">+</button>}
       </div>
     </section>
   )

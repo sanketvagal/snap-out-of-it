@@ -31,7 +31,12 @@ export function spots(game: Game): Spot[] {
 
 /** The board now, with the cards placed so far still face down for scoring. */
 export function planned(turn: Turn, plays: Play[]): Spot[] {
-  const board = spots(new Game(turn, new Chance(), NOTHING))
+  return typed(new Game(turn, new Chance(), NOTHING), turn, plays)
+}
+
+/** A board typed in by hand, with a play from the solver on top. */
+export function typed(game: Game, turn: Turn, plays: Play[]): Spot[] {
+  const board = spots(game)
   plays.forEach(([name, loc], i) => board[loc].cards[ME].push({ name, power: held(turn, name)[2], order: i + 1 }))
   return board
 }

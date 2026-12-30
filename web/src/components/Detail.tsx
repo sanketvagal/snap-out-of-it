@@ -1,9 +1,10 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import TEXT from '../data/text.json' with { type: 'json' }
 import { NO_ABILITY } from '../engine/rules.ts'
 import { CardFace } from './Card.tsx'
 
-const text = (name: string) => (TEXT as Record<string, string>)[name]
+export const cardText = (name: string) => (TEXT as Record<string, string>)[name]
   ?? (NO_ABILITY.has(name) ? 'This card has no ability.' : "I don't have this card's text.")
 
 interface Props {
@@ -13,11 +14,13 @@ interface Props {
   note?: string
   focus: boolean // move the keyboard here, for cards opened from the board
   takeBack?: () => void
+  buttons?: ComponentChildren // go beside Close
+  children?: ComponentChildren // more controls
   close: () => void
 }
 
 /** A large card with what it does. It covers only the opponent's side, so you can still choose a location. */
-export function Detail({ name, cost, power, note, focus, takeBack, close }: Props) {
+export function Detail({ name, cost, power, note, focus, takeBack, buttons, children, close }: Props) {
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!focus) return
@@ -31,9 +34,11 @@ export function Detail({ name, cost, power, note, focus, takeBack, close }: Prop
         <div class="big"><CardFace name={name} cost={cost} power={power} /></div>
         <div class="says" aria-live="polite">
           <h2>{name}</h2>
-          <p>{text(name)}</p>
+          <p>{cardText(name)}</p>
           {note && <p class="stop">{note}</p>}
+          {children}
           <div class="actions">
+            {buttons}
             {takeBack && <button class="take" onClick={takeBack}>Take back</button>}
             <button class="close" ref={first} onClick={close}>Close</button>
           </div>

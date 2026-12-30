@@ -1,5 +1,7 @@
-import { KNOWN, ONGOING } from '../engine/rules.ts'
+import { CARDS, KNOWN, ONGOING } from '../engine/rules.ts'
 import type { BoardCard } from '../setup.ts'
+import { CardFace } from './Card.tsx'
+import { cardText } from './Detail.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Check, NumberField } from './Fields.tsx'
 
@@ -23,6 +25,10 @@ export function CardEditor({ card, power, theirs, last, set, setLast, moves, des
   const copies = COPIES.includes(card.name)
   return (
     <Dialog title={card.name} close={close}>
+      <div class="about-card">
+        <div class="big"><CardFace name={card.name} cost={CARDS[card.name]?.[0]} power={power} /></div>
+        <p>{cardText(card.name)}</p>
+      </div>
       <NumberField label="Power, as the game shows it" value={power} min={-99} max={999} set={(shown) => set({ ...card, shown })} />
       {copies && (
         <label class="select">
