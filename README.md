@@ -12,7 +12,9 @@ M.O.D.O.K. is on its list of possible replies.
 
 Play it at https://sanketvagal.github.io/snap-out-of-it/
 
-You can replay the turn I lost, or copy in your own last turn and get a ranked list of plays. It
+You can replay the turn I lost, or copy in your own last turn and get a ranked list of plays. Drag
+cards to a location, or tap a card and then a location. When you end the lost turn, the cards flip
+one at a time. The pictures on the cards are patterns made from their names, not Marvel's art. It
 guesses the opponent's hand from the cards they have shown. It all runs in your browser, so your
 board never leaves your computer.
 
@@ -43,6 +45,8 @@ tries every play on some of the replies first, then checks the best 60 on all of
 - `web/src/solver/` splits the work across threads.
 - `web/src/setup.ts` turns the board you typed into a turn. You enter Power as the game shows it.
 - `web/src/live.ts` reads your deck and follows cards as they are drawn, played, moved and destroyed.
+- `web/src/reveal.ts` plays out a finished turn, using the steps `web/src/engine/record.ts` keeps.
+- `web/src/drag.ts` handles dragging, and `web/src/art.ts` draws the card pictures.
 - `web/src/screens/` and `web/src/components/` are the page.
 
 ## Run the Python version

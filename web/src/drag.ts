@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 const SLOP = 8 // pixels to move before a tap becomes a drag
+const CARD = [72, 96] // size of a card dragged out of a button
 const SPRING = 180 // milliseconds to fly back after a bad drop
 
 interface Held<T> {
@@ -31,8 +32,9 @@ export function useDrag<T>(drop: (item: T, target: string | null) => boolean) {
       if (!going) {
         if (Math.hypot(x, y) < SLOP) return
         going = true
-        const around = from.getBoundingClientRect() // bigger than the card when it is tilted
-        const width = from.offsetWidth, height = from.offsetHeight
+        const isCard = from.offsetHeight > from.offsetWidth // or a button with a card's name on it
+        const around = isCard ? from.getBoundingClientRect() : new DOMRect(down.clientX, down.clientY, 0, 0) // bigger than the card when it is tilted
+        const width = isCard ? from.offsetWidth : CARD[0], height = isCard ? from.offsetHeight : CARD[1]
         setHeld({ item, box: {
           left: `${around.x + (around.width - width) / 2}px`, top: `${around.y + (around.height - height) / 2}px`,
           width: `${width}px`, height: `${height}px`,
