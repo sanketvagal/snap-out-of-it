@@ -14,6 +14,9 @@ export function Picture({ name }: { name: string }) {
   )
 }
 
+/** The back of a card that hasn't been revealed. */
+export const CardBack = () => <span class="face back"><span>?</span></span>
+
 /** What is printed on a card. The button or div around it gives it a size. */
 export function CardFace({ name, cost, power }: { name: string; cost?: number; power: number }) {
   return (

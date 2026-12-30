@@ -1,15 +1,20 @@
 /** Turns engine state into what the board shows. */
-import { Game, leader, NOTHING, resolve } from './engine/game.ts'
+import { Game, leader, NOTHING } from './engine/game.ts'
 import { Chance, outcomes } from './engine/luck.ts'
+import { record, type Step } from './engine/record.ts'
 import { costOf, held } from './engine/rules.ts'
 import { judge, legalPlays } from './engine/solver.ts'
 import type { Belief, Play, Reply, Turn } from './engine/types.ts'
 import { ME, OPP } from './engine/types.ts'
+import { boardAt } from './reveal.ts'
 
 export interface Shown {
   name: string
   power: number
   order?: number // set for cards placed this turn
+  id?: number // set during and after the reveal
+  down?: boolean // face down
+  mark?: 'flip' | 'new' | 'up' | 'down' // what just happened to it
 }
 export interface Spot {
   cards: [mine: Shown[], theirs: Shown[]]
@@ -33,6 +38,7 @@ export function planned(turn: Turn, plays: Play[]): Spot[] {
 
 export interface Ending {
   board: Spot[]
+  steps: Step[] // how it got there
   result: number // 1 win, -1 loss, 0 tie
   chance: number // of winning against this reply, over every random effect
   against: number // of winning against everything they could have done
@@ -53,12 +59,13 @@ export function threatsTo(turn: Turn, plays: Play[], beliefs: Belief[]): Threat[
 
 /** Play the turn out, picking one of the random outcomes. */
 export function finish(turn: Turn, plays: Play[], reply: Reply, beliefs: Belief[], roll = Math.random()): Ending {
-  const games = outcomes((chance) => resolve(turn, plays, reply, chance), 500)
+  const games = outcomes((chance) => record(turn, plays, reply, chance), 500)
   let left = roll
-  const game = (games.find(([p]) => (left -= p) < 0) ?? games[0])[1]
+  const { game, steps } = (games.find(([p]) => (left -= p) < 0) ?? games[0])[1]
   const threats = threatsTo(turn, plays, beliefs)
   const against = 1 - threats.reduce((total, t) => total + t.chance, 0)
-  return { board: spots(game), result: leader(game.totals(), turn.locations), chance: judge(turn, plays, reply)[0], against, threats }
+  const board = boardAt(steps, steps.length - 1).map((spot) => ({ ...spot, cards: spot.cards.map((row) => row.map((card) => ({ ...card, mark: undefined }))) as Spot['cards'] }))
+  return { board, steps, result: leader(game.totals(), turn.locations), chance: judge(turn, plays, reply)[0], against, threats }
 }
 
 export const energyLeft = (turn: Turn, plays: Play[]) => plays.reduce((left, [name]) => left - costOf(turn, name), turn.energy)
